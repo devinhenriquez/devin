@@ -286,14 +286,14 @@ inline void bset(std::vector<uint8_t>& v, int i) { v[i >> 3] |= (uint8_t)(1 << (
 void floodFill(int x, int y, uint8_t c, bool animate) {
   if (x < 0 || x >= PW || y < TOPY || y >= PH) return;
   const uint8_t target = cget(x, y); if (target == c) return;
-  std::vector<uint8_t> D(BITS, 0), F(BITS, 0), T(BITS, 0);
-  // the outline thickened by GAP_R in every direction (T holds the sideways pass first)
+  std::vector<uint8_t> thick(BITS, 0), region(BITS, 0), prev(BITS, 0);
+  // the outline thickened by GAP_R in every direction (prev holds the sideways pass first)
   for (int yy = TOPY; yy < PH; yy++) for (int xx = 0; xx < PW; xx++)
-    for (int d = -GAP_R; d <= GAP_R; d++) { int q = xx + d; if (q >= 0 && q < PW && cget(q, yy) != target) { bset(T, yy * PW + xx); break; } }
+    for (int d = -GAP_R; d <= GAP_R; d++) { int q = xx + d; if (q >= 0 && q < PW && cget(q, yy) != target) { bset(prev, yy * PW + xx); break; } }
   for (int yy = TOPY; yy < PH; yy++) for (int xx = 0; xx < PW; xx++)
-    for (int d = -GAP_R; d <= GAP_R; d++) { int q = yy + d; if (q >= TOPY && q < PH && bget(T, q * PW + xx)) { bset(D, yy * PW + xx); break; } }
-  const bool loose = bget(D, y * PW + x);
-  auto open = [&](int px, int py) { int i = py * PW + px; return !bget(F, i) && (loose ? cget(px, py) == target : !bget(D, i)); };
+    for (int d = -GAP_R; d <= GAP_R; d++) { int q = yy + d; if (q >= TOPY && q < PH && bget(prev, q * PW + xx)) { bset(thick, yy * PW + xx); break; } }
+  const bool loose = bget(thick, y * PW + x);
+  auto open = [&](int px, int py) { int i = py * PW + px; return !bget(region, i) && (loose ? cget(px, py) == target : !bget(thick, i)); };
   // flood the inside, a row at a time
   std::vector<uint32_t> stack; stack.reserve(512); stack.push_back((uint32_t)y << 16 | (uint32_t)x);
   while (!stack.empty()) {
@@ -302,7 +302,7 @@ void floodFill(int x, int y, uint8_t c, bool animate) {
     int l = sx, r = sx;
     while (l > 0 && open(l - 1, sy)) l--;
     while (r < PW - 1 && open(r + 1, sy)) r++;
-    for (int i = l; i <= r; i++) bset(F, sy * PW + i);
+    for (int i = l; i <= r; i++) bset(region, sy * PW + i);
     for (int ny = sy - 1; ny <= sy + 1; ny += 2) {
       if (ny < TOPY || ny >= PH) continue;
       for (int i = l; i <= r; i++) if (open(i, ny) && (i == l || !open(i - 1, ny))) stack.push_back((uint32_t)ny << 16 | (uint32_t)i);
@@ -310,10 +310,10 @@ void floodFill(int x, int y, uint8_t c, bool animate) {
   }
   // grow back out to the real lines, only through this ink (2 * GAP_R steps reaches into corners)
   if (!loose) for (int step = 0; step < 2 * GAP_R; step++) {
-    T = F;
+    prev = region;
     for (int yy = TOPY; yy < PH; yy++) for (int xx = 0; xx < PW; xx++) {
-      int i = yy * PW + xx; if (bget(T, i) || cget(xx, yy) != target) continue;
-      if ((xx > 0 && bget(T, i - 1)) || (xx < PW - 1 && bget(T, i + 1)) || (yy > TOPY && bget(T, i - PW)) || (yy < PH - 1 && bget(T, i + PW))) bset(F, i);
+      int i = yy * PW + xx; if (bget(prev, i) || cget(xx, yy) != target) continue;
+      if ((xx > 0 && bget(prev, i - 1)) || (xx < PW - 1 && bget(prev, i + 1)) || (yy > TOPY && bget(prev, i - PW)) || (yy < PH - 1 && bget(prev, i + PW))) bset(region, i);
     }
   }
   // paint it, row by row
@@ -321,8 +321,8 @@ void floodFill(int x, int y, uint8_t c, bool animate) {
   for (int yy = TOPY; yy < PH; yy++) {
     int xx = 0;
     while (xx < PW) {
-      if (!bget(F, yy * PW + xx)) { xx++; continue; }
-      int s0 = xx; while (xx < PW && bget(F, yy * PW + xx)) { cset(xx, yy, c); xx++; }
+      if (!bget(region, yy * PW + xx)) { xx++; continue; }
+      int s0 = xx; while (xx < PW && bget(region, yy * PW + xx)) { cset(xx, yy, c); xx++; }
       tft.drawFastHLine(PX + s0, PY + yy, xx - s0, PAL[c]);
     }
     if (animate && yy % 6 == 0) { tft.endWrite(); delay(2); tft.startWrite(); }
