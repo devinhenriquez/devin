@@ -22,4 +22,4 @@ White and blue only: --sky #2F86EB, --deep #1749A8, --ink #14357F, --line #C9DEF
 - Chrome only (Web Serial). Works from GitHub Pages (https) or opened as a local file.
 - `#present` = presentation mode. Key D delivers the last saved letter as a demo backup.
 - Letters are kept in localStorage (`bluebird-letters`, `bluebird-names`).
-- A Figma walkthrough (page "Walkthrough") mirrors the flow for critique.
+- Figma: page "Walkthrough · Postcards" is the current click-through (15 frames, flow "Bluebird Post · postcards"); "Walkthrough (old letter version)" is the earlier letter flow.
