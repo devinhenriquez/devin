@@ -40,6 +40,11 @@
 #define SERIAL_BAUD   921600      // must match the Mac page
 #define RADIO_CHANNEL 1           // must match the receiver
 #define MAX_LETTERS   60          // oldest letters are removed past this
+// pen feel (resistive touch)
+#define PEN_SETTLE    2           // readings skipped when the pen lands (the first ones are often off)
+#define PEN_SMOOTH    0.45f       // 0.2 = very smooth but laggy, 1.0 = raw
+#define PEN_JUMP      70          // a reading this many pixels from the last is ignored as a glitch
+#define PEN_LIFT_MS   70          // how long the pen must be up before a stroke ends
 
 // ---------- screen and touch wiring for the 3.5" board ----------
 class LGFX : public lgfx::LGFX_Device {
@@ -636,6 +641,15 @@ void handleButton(int id) {
   }
 }
 
+// starts a new stroke at a screen position on the paper
+void startStroke(int x, int y) {
+  if (strokes.empty()) { blankPaper(); drawTab(); }
+  if (t0 == 0) t0 = millis();
+  Pt p{(int16_t)(x - PX), (int16_t)(y - PY), (uint32_t)(millis() - t0)};
+  strokes.push_back(Stroke{(uint8_t)tool, SIZES[tool], (uint16_t)pts.size(), 1}); pts.push_back(p);
+  stampAt(p.x, p.y, SIZES[tool], tool == ERASE, me.c_str()); drawing = true;
+}
+
 void loop() {
   int x, y;
   pollSerial();
@@ -650,16 +664,17 @@ void loop() {
     wasTouch = t; delay(8); return;
   }
   // the writing screen
+  // Resistive touch is noisy: the first reading after the pen lands is often off, readings jitter,
+  // and light pressure drops out for a moment mid-stroke. So the first readings are skipped, the rest
+  // are smoothed, sudden jumps are ignored, and a stroke only ends once the pen has been up a little while.
+  static uint32_t lastSeen = 0; static float sx = 0, sy = 0; static int settle = 0, rejects = 0; static bool arming = false;
+  const uint32_t now = millis();
   if (t) {
-    bool inPaper = x >= PX + 2 && x < PX + PW - 2 && y >= PY + TAB_H + 2 && y < PY + PH - 2;
-    if (!wasTouch) {
-      if (inPaper && pts.size() < MAX_PTS) {
-        if (strokes.empty()) { blankPaper(); drawTab(); }
-        if (t0 == 0) t0 = millis();
-        Pt p{(int16_t)(x - PX), (int16_t)(y - PY), (uint32_t)(millis() - t0)};
-        strokes.push_back(Stroke{(uint8_t)tool, SIZES[tool], (uint16_t)pts.size(), 1}); pts.push_back(p);
-        stampAt(p.x, p.y, SIZES[tool], tool == ERASE, me.c_str()); drawing = true;
-      }
+    const bool inPaper = x >= PX + 2 && x < PX + PW - 2 && y >= PY + TAB_H + 2 && y < PY + PH - 2;
+    const bool fresh = !wasTouch && !drawing && !arming;
+    lastSeen = now;
+    if (fresh) {
+      if (inPaper && pts.size() < MAX_PTS) { arming = true; settle = PEN_SETTLE; sx = x; sy = y; }
       else if (bPen.hit(x, y))   { tool = PEN;   drawTools(); }
       else if (bThick.hit(x, y)) { tool = THICK; drawTools(); }
       else if (bErase.hit(x, y)) { tool = ERASE; drawTools(); }
@@ -667,15 +682,27 @@ void loop() {
       else if (bClear.hit(x, y)) { pts.clear(); strokes.clear(); t0 = 0; drawWriting(); }
       else if (bHome.hit(x, y))  { page = 0; presetTo.clear(); showHome(); }
       else if (bSend.hit(x, y) && hasInk()) { if (presetTo.size()) sendTo(presetTo); else { page = 0; showPick(); } }
-    } else if (drawing && inPaper && pts.size() < MAX_PTS) {
-      Pt p{(int16_t)(x - PX), (int16_t)(y - PY), (uint32_t)(millis() - t0)};
-      const Pt last = pts.back();
-      if (abs(p.x - last.x) + abs(p.y - last.y) >= 2) {
-        segmentTo(last, p, strokes.back().size, strokes.back().tool == ERASE, me.c_str());
-        pts.push_back(p); strokes.back().count++;
+    } else if (arming) {
+      sx = (sx + x) / 2; sy = (sy + y) / 2;
+      if (--settle <= 0) { arming = false; startStroke((int)sx, (int)sy); }
+    } else if (drawing && pts.size() < MAX_PTS) {
+      const bool jump = fabsf(x - sx) + fabsf(y - sy) > PEN_JUMP;   // a reading that jumps far away is usually a glitch...
+      if (jump && ++rejects < 3) { /* skip it */ }
+      else {
+        if (jump) { sx = x; sy = y; }   // ...unless it keeps happening: then the pen really moved
+        rejects = 0;
+        sx += (x - sx) * PEN_SMOOTH; sy += (y - sy) * PEN_SMOOTH;
+        const int px = constrain((int)lroundf(sx), PX + 2, PX + PW - 3), py = constrain((int)lroundf(sy), PY + TAB_H + 2, PY + PH - 3);
+        Pt p{(int16_t)(px - PX), (int16_t)(py - PY), (uint32_t)(now - t0)};
+        const Pt last = pts.back();
+        if (abs(p.x - last.x) + abs(p.y - last.y) >= 2) {
+          segmentTo(last, p, strokes.back().size, strokes.back().tool == ERASE, me.c_str());
+          pts.push_back(p); strokes.back().count++;
+        }
       }
     }
-  } else if (drawing) { drawing = false; drawSend(); }
+  } else if (arming && now - lastSeen > PEN_LIFT_MS) { arming = false; startStroke((int)sx, (int)sy); drawing = false; drawSend(); }   // a quick tap leaves a dot
+  else if (drawing && now - lastSeen > PEN_LIFT_MS) { drawing = false; drawSend(); }
   wasTouch = t;
   delay(4);
 }
