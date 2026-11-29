@@ -255,25 +255,57 @@ void inkLine(const Pt& a, const Pt& b, int s, uint8_t c) {
 void stampShape(int x, int y, int k, uint8_t c) {
   for (int r = 0; r < 8; r++) for (int q = 0; q < 8; q++) if (STAMPS[k][r][q] == '#') { int px = x - 16 + q * 4, py = y - 16 + r * 4; paintRect(px, py, px + 3, py + 3, c); }
 }
-// fills everything touching (x, y) that has the same color; when animated it sweeps in so you can see it pour
+// Fill: everything touching (x, y) with the same ink, inside the outline you drew.
+// Small gaps in an outline (up to about 2 * GAP_R pixels, e.g. where the pen skipped) still count as closed:
+// the outline is thickened by GAP_R to find the inside, then the fill grows back out to the real lines.
+// Tapping right next to a line does a plain fill. When animated it sweeps down the card.
+// The Mac page does exactly the same, so fills replay in the same shape there.
+const int GAP_R = 3, BITS = (PW * PH + 7) / 8;
+inline bool bget(const std::vector<uint8_t>& v, int i) { return (v[i >> 3] >> (i & 7)) & 1; }
+inline void bset(std::vector<uint8_t>& v, int i) { v[i >> 3] |= (uint8_t)(1 << (i & 7)); }
 void floodFill(int x, int y, uint8_t c, bool animate) {
   if (x < 0 || x >= PW || y < TOPY || y >= PH) return;
-  uint8_t target = cget(x, y); if (target == c) return;
+  const uint8_t target = cget(x, y); if (target == c) return;
+  std::vector<uint8_t> D(BITS, 0), F(BITS, 0), T(BITS, 0);
+  // the outline thickened by GAP_R in every direction (T holds the sideways pass first)
+  for (int yy = TOPY; yy < PH; yy++) for (int xx = 0; xx < PW; xx++)
+    for (int d = -GAP_R; d <= GAP_R; d++) { int q = xx + d; if (q >= 0 && q < PW && cget(q, yy) != target) { bset(T, yy * PW + xx); break; } }
+  for (int yy = TOPY; yy < PH; yy++) for (int xx = 0; xx < PW; xx++)
+    for (int d = -GAP_R; d <= GAP_R; d++) { int q = yy + d; if (q >= TOPY && q < PH && bget(T, q * PW + xx)) { bset(D, yy * PW + xx); break; } }
+  const bool loose = bget(D, y * PW + x);
+  auto open = [&](int px, int py) { int i = py * PW + px; return !bget(F, i) && (loose ? cget(px, py) == target : !bget(D, i)); };
+  // flood the inside, a row at a time
   std::vector<uint32_t> stack; stack.reserve(512); stack.push_back((uint32_t)y << 16 | (uint32_t)x);
-  int spans = 0; tft.startWrite();
   while (!stack.empty()) {
     uint32_t v = stack.back(); stack.pop_back(); int sx = v & 0xFFFF, sy = v >> 16;
-    if (cget(sx, sy) != target) continue;
+    if (!open(sx, sy)) continue;
     int l = sx, r = sx;
-    while (l > 0 && cget(l - 1, sy) == target) l--;
-    while (r < PW - 1 && cget(r + 1, sy) == target) r++;
-    for (int i = l; i <= r; i++) cset(i, sy, c);
-    tft.drawFastHLine(PX + l, PY + sy, r - l + 1, PAL[c]);
+    while (l > 0 && open(l - 1, sy)) l--;
+    while (r < PW - 1 && open(r + 1, sy)) r++;
+    for (int i = l; i <= r; i++) bset(F, sy * PW + i);
     for (int ny = sy - 1; ny <= sy + 1; ny += 2) {
       if (ny < TOPY || ny >= PH) continue;
-      for (int i = l; i <= r; i++) if (cget(i, ny) == target && (i == l || cget(i - 1, ny) != target)) stack.push_back((uint32_t)ny << 16 | (uint32_t)i);
+      for (int i = l; i <= r; i++) if (open(i, ny) && (i == l || !open(i - 1, ny))) stack.push_back((uint32_t)ny << 16 | (uint32_t)i);
     }
-    if (animate && ++spans % 10 == 0) { tft.endWrite(); delay(1); tft.startWrite(); }
+  }
+  // grow back out to the real lines, only through this ink (2 * GAP_R steps reaches into corners)
+  if (!loose) for (int step = 0; step < 2 * GAP_R; step++) {
+    T = F;
+    for (int yy = TOPY; yy < PH; yy++) for (int xx = 0; xx < PW; xx++) {
+      int i = yy * PW + xx; if (bget(T, i) || cget(xx, yy) != target) continue;
+      if ((xx > 0 && bget(T, i - 1)) || (xx < PW - 1 && bget(T, i + 1)) || (yy > TOPY && bget(T, i - PW)) || (yy < PH - 1 && bget(T, i + PW))) bset(F, i);
+    }
+  }
+  // paint it, row by row
+  tft.startWrite();
+  for (int yy = TOPY; yy < PH; yy++) {
+    int xx = 0;
+    while (xx < PW) {
+      if (!bget(F, yy * PW + xx)) { xx++; continue; }
+      int s0 = xx; while (xx < PW && bget(F, yy * PW + xx)) { cset(xx, yy, c); xx++; }
+      tft.drawFastHLine(PX + s0, PY + yy, xx - s0, PAL[c]);
+    }
+    if (animate && yy % 6 == 0) { tft.endWrite(); delay(2); tft.startWrite(); }
   }
   tft.endWrite();
 }
