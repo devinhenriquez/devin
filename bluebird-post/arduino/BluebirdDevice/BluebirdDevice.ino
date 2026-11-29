@@ -212,7 +212,8 @@ void drawStrip() {
   tft.fillRect(PX + 116, STRIP_Y + 4, 2, 28, LINEC);
   for (int i = 0; i < 8; i++) { Box b = potBox(i); if (POT_ORDER[i] == inkIdx && tool != ERASE) frameBox(b); drawPot(b.x + 3, b.y + 2, PAL[POT_ORDER[i]]); }
 }
-bool hasInk() { for (auto& s : strokes) if (s.tool != ERASE) return true; return false; }
+bool sideHasInk(uint8_t sd) { for (auto& s : strokes) if (s.side == sd && s.tool != ERASE) return true; return false; }
+bool hasInk() { return sideHasInk(0) && sideHasInk(1); }   // a postcard needs both sides: a picture and a message
 void drawSend() {
   bool on = hasInk();
   tft.fillRect(bSend.x, bSend.y, bSend.w, bSend.h, on ? SKY : LINEC);
@@ -360,6 +361,13 @@ void drawWriting() {
 void flipAnim() {
   for (int k = 1; k <= 5; k++) { int w = std::max(2, PW * (5 - k) / 5); tft.fillRect(PX - 2, PY - 2, PW + 4, PH + 4, SCREEN); tft.fillRect(PX + (PW - w) / 2, PY, w, PH, PAPER); delay(16); }
   for (int k = 1; k <= 5; k++) { int w = PW * k / 5; tft.fillRect(PX + (PW - w) / 2, PY, w, PH, PAPER); delay(16); }
+}
+// SEND with one side still empty: say what's missing, and turn the card to it
+void needBothSides() {
+  bool here = sideHasInk(curSide());
+  toast(here ? (onBack ? "NOW FLIP: DRAW THE FRONT" : "NOW FLIP: WRITE THE BACK") : (onBack ? "WRITE YOUR MESSAGE HERE" : "DRAW THE FRONT HERE"));
+  delay(1300);
+  if (here) flipCard(); else { blankSide(); if (sideEmpty()) drawPrompt(); else redrawInk(); }
 }
 void flipCard() {
   flipAnim(); onBack = !onBack;
@@ -840,7 +848,7 @@ void loop() {
         if (strokes.empty()) { pts.clear(); t0 = 0; }
         drawWriting(); }
       else if (bHome.hit(x, y))  { page = 0; presetTo.clear(); showHome(); }
-      else if (bSend.hit(x, y) && hasInk()) { if (presetTo.size()) sendTo(presetTo); else { page = 0; showPick(); } }
+      else if (bSend.hit(x, y)) { if (hasInk()) sendTo(presetTo.size() ? presetTo : std::string("*")); else if (sideHasInk(0) || sideHasInk(1)) needBothSides(); }
       else if (y >= STRIP_Y - 2) {   // the strip under the card
         if (tool == STAMP) { for (int i = 0; i < 4; i++) if (stampBox(i).hit(x, y)) { stampIdx = i; drawStrip(); } }
         else {

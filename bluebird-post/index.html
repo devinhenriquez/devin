@@ -130,6 +130,7 @@ header .sub{font-size:14px;color:var(--deep);opacity:.75;flex:1;min-width:12rem}
 .tool.flip{aspect-ratio:auto;height:19%;color:var(--deep);font-size:clamp(6px,1.8cqw,10px);display:flex;flex-direction:column;justify-content:center;align-items:center;gap:4%}
 .tool.flip canvas{width:60%;height:auto;aspect-ratio:1}
 .tool:disabled{opacity:.4;cursor:default}
+.tool.send.incomplete{opacity:.55}
 .rpaper .stamp{position:absolute;inset:auto;right:5.2%;top:13.2%;width:14.4%;height:auto;aspect-ratio:22/26}
 .postmark{position:absolute;right:13%;top:8%;width:21%;aspect-ratio:1;border:2px solid var(--sky);border-radius:50%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2%;
   color:var(--sky);font-family:var(--display);font-size:clamp(5px,1.1cqw,11px);line-height:1.25;text-align:center;transform:rotate(-14deg);opacity:.9;pointer-events:none}
@@ -654,7 +655,11 @@ function setPrompt(){
   else { em.textContent = 'draw, color, fill, stamp'; $('ph').replaceChildren('Now the front!', em); }
   $('dTab').textContent = `To ${cardFor(presetTo)}`;
 }
-function refreshSend(){ $('send').disabled = !(surfF.hasInk() || surfB.hasInk()); $('ph').hidden = surf().strokes.length > 0; }
+function refreshSend(){   // a postcard needs both sides: SEND looks ready only then, and points to what's missing before that
+  const f = surfF.hasInk(), b = surfB.hasInk();
+  $('send').disabled = !(f || b); $('send').classList.toggle('incomplete', !(f && b)); $('ph').hidden = surf().strokes.length > 0;
+}
+function devToast(msg, ms = 1300){ const t = document.createElement('div'); t.className = 'toast'; t.textContent = msg; $('screen').appendChild(t); setTimeout(() => t.remove(), ms); }
 function showDevSide(back){
   devBack = back; $('paper').classList.toggle('back', back); $('flipLbl').textContent = back ? 'FRONT' : 'BACK';
   $('tFill').disabled = back; if (back && dev.tool === 'fill') pick('pen');
@@ -686,7 +691,14 @@ let sending = false;
 const fly = $('fly'), fx = fly.getContext('2d'); fx.imageSmoothingEnabled = false;
 $('send').onclick = () => {
   if (sending || $('send').disabled) return;
-  sfx.tap(); doSend(presetTo || '*');
+  sfx.tap();
+  if (!(surfF.hasInk() && surfB.hasInk())){
+    const here = surf().hasInk();
+    devToast(here ? (devBack ? 'NOW FLIP: DRAW THE FRONT' : 'NOW FLIP: WRITE THE BACK') : (devBack ? 'WRITE YOUR MESSAGE HERE' : 'DRAW THE FRONT HERE'));
+    if (here) setTimeout(() => flipDev(), 900);
+    return;
+  }
+  doSend(presetTo || '*');
 };
 async function doSend(to){
   sending = true; $('send').disabled = true; sfx.send(); showView('write');

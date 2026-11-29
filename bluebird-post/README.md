@@ -25,7 +25,7 @@ Make a postcard for someone on a small pen device: a message on the back, a pict
 1. **Who are you?** Tap your name, or I'M NEW and type it.
 2. **Your mailbox:** postcards to you, NEW ones marked. Tap one and it draws itself. REPLY answers it.
 3. **POSTCARD +** then pick who it's for: EVERYONE (opens on the big screen) or one person (sealed into their mailbox).
-4. **Make it:** write your message on the back (lines, address, stamp box), then **FLIP** and design the front. Pen, fill bucket, eraser, stamps and undo on the left; brush sizes and 8 ink pots (or the stamps) under the card; SEND, HOME, CLEAR on the right.
+4. **Make it:** write your message on the back (lines, address, stamp box), then **FLIP** and design the front (both sides are needed before SEND). Pen, fill bucket, eraser, stamps and undo on the left; brush sizes and 8 ink pots (or the stamps) under the card; SEND, HOME, CLEAR on the right.
 5. **NOT YOU?** hands the device to the next person.
 
 Hold the screen while pressing reset to recalibrate the touch, or to erase all names and postcards.
