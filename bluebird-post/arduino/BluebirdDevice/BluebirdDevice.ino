@@ -5,8 +5,8 @@
   The flow, all on this device:
     1. WHO ARE YOU?   tap your name, or I'M NEW to type it on the keyboard
     2. YOUR MAILBOX   postcards addressed to you; tap one and it draws itself stroke by stroke
-    3. DRAW FOR...    pick who it's for: EVERYONE (opens on the big screen) or one person
-    4. DRAW           a postcard: pen, fill, eraser, stamps, 4 sizes, 8 ink pots; then SEND
+    3. POSTCARD +     pick who it's for: EVERYONE (opens on the big screen) or one person
+    4. MAKE IT        draw, write, or both: pen, fill, eraser, stamps, 4 sizes, 8 ink pots; then SEND
   Postcards to a person are kept on this device until they sign in and look at them.
   Every postcard also goes to the Mac (USB cable and wirelessly) so the big screen can show it.
   Postcards drawn on the Mac arrive here too and land in the right person's mailbox.
@@ -288,8 +288,9 @@ void applyStroke(const std::vector<Pt>& P, const Stroke& s, bool animate) {
 void redrawInk() { for (auto& s : strokes) applyStroke(pts, s, false); }
 void drawPrompt() {   // on the blank card: who it's for
   char who[24]; if (presetTo == "*") snprintf(who, sizeof who, "everyone"); else snprintf(who, sizeof who, "%s*", presetTo.c_str());
-  text("Draw something for", PX + PW / 2, PY + 126, SKY, &fonts::Font4, textdatum_t::middle_center);
-  text(who, PX + PW / 2, PY + 158, SKY, &fonts::Font4, textdatum_t::middle_center);
+  text("Make a postcard for", PX + PW / 2, PY + 112, SKY, &fonts::Font4, textdatum_t::middle_center);
+  text(who, PX + PW / 2, PY + 144, SKY, &fonts::Font4, textdatum_t::middle_center);
+  text("draw, write, or both", PX + PW / 2, PY + 180, SKY, &fonts::Font2, textdatum_t::middle_center);
 }
 void drawWriting() {
   tft.fillScreen(SCREEN); drawTools(); blankCard(); drawTab();
@@ -474,7 +475,7 @@ void showHome() {
   screen = HOME; btns.clear();
   char h[40]; snprintf(h, sizeof h, "Hi, %s*", me.c_str()); heading(h);
   std::vector<MailInfo> mine = mailFor(me);
-  char sub[48]; if (mine.empty()) snprintf(sub, sizeof sub, "No postcards yet. Draw someone one!");
+  char sub[48]; if (mine.empty()) snprintf(sub, sizeof sub, "No postcards yet. Make someone one!");
   else snprintf(sub, sizeof sub, "You have %d postcard%s.", (int)mine.size(), mine.size() > 1 ? "s" : "");
   text(sub, 240, 42, DEEP, &fonts::Font2, textdatum_t::top_center);
   const int per = 4; int pages = std::max(1, (int)((mine.size() + per - 1) / per)); page %= pages;
@@ -485,12 +486,12 @@ void showHome() {
     if (!mine[k].read) { tft.fillRect(b.x + b.w - 50, b.y + 12, 40, 20, BEAK); text("NEW", b.x + b.w - 30, b.y + 23, PAPER, &fonts::Font0, textdatum_t::middle_center); }
   }
   drawSprite(birdUp, 376, 72, 2);
-  addBtn({336, 124, 128, 72}, "DRAW", true, B_WRITE);
+  addBtn({336, 124, 128, 72}, "POSTCARD +", true, B_WRITE);
   addBtn({336, 206, 128, 42}, "NOT YOU?", false, B_NOTYOU);
   if (pages > 1) addBtn({336, 258, 128, 42}, "MORE", false, B_MORE);
 }
 void showPick() {
-  screen = TOPICK; btns.clear(); heading("Draw for...");
+  screen = TOPICK; btns.clear(); heading("Who is it for?");
   addBtn({20, 44, 440, 40}, "EVERYONE  (the big screen)", true, B_EVERYONE);
   std::vector<int> others; for (int i = 0; i < (int)names.size(); i++) if (!same(names[i], me)) others.push_back(i);
   const int per = 9; int pages = std::max(1, (int)((others.size() + per - 1) / per)); page %= pages;
@@ -590,7 +591,7 @@ void showRead(int num) {
     }
   }
   if (!wasRead) { LittleFS.rename(mailPath(num, false).c_str(), mailPath(num, true).c_str()); for (auto& m : mail) if (m.num == num) m.read = true; }
-  addBtn({PX + 30, STRIP_Y, 170, 34}, "DRAW BACK", true, B_WRITEBACK);
+  addBtn({PX + 30, STRIP_Y, 170, 34}, "REPLY", true, B_WRITEBACK);
   addBtn({PX + PW - 150, STRIP_Y, 120, 34}, "DONE", false, B_DONE);
 }
 
