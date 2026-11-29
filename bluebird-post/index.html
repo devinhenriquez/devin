@@ -83,7 +83,8 @@ header .sub{font-size:14px;color:var(--deep);opacity:.75;flex:1;min-width:12rem}
 .paper{position:absolute;left:10.8%;top:2.5%;width:78.4%;height:95%;background:var(--paper);border:2px solid var(--deep);transform-origin:50% 50%}
 .paper canvas{position:absolute;inset:0;width:100%;height:100%}
 .nametab{position:absolute;left:0;top:0;height:6.6%;min-width:30%;padding:0 3% 0 2%;background:var(--sky);color:var(--paper);font-size:clamp(8px,2.6cqw,14px);display:flex;align-items:center;border-right:2px solid var(--deep);border-bottom:2px solid var(--deep);white-space:nowrap;pointer-events:none}
-.ph{position:absolute;left:0;right:0;top:42%;text-align:center;color:var(--line);font-size:clamp(10px,3.6cqw,18px);pointer-events:none}
+.ph{position:absolute;left:0;right:0;top:40%;margin:0;text-align:center;color:var(--sky);opacity:.75;font-size:clamp(11px,4.2cqw,22px);line-height:1.3;pointer-events:none}
+.ph small{display:block;font-size:.65em;opacity:.8}
 #fly{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
 .toast{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);font-family:var(--display);font-size:clamp(10px,4cqw,20px);color:var(--paper);background:var(--deep);padding:2% 4%;pointer-events:none}
 .device-foot{display:flex;justify-content:space-between;align-items:center;margin-top:12px;color:var(--paper);font-size:13px}
@@ -248,7 +249,7 @@ body.present .envunder{width:16%;left:9%;top:58%}
           <canvas id="dLines" width="376" height="304"></canvas>
           <canvas id="dInk" width="376" height="304"></canvas>
           <div class="nametab" id="dTab">Devin★</div>
-          <p class="ph" id="ph">write here with the pen</p>
+          <p class="ph" id="ph">Draw what you see now<small>or write anything</small></p>
         </div>
         <div class="rail">
           <button class="tool send" id="send" aria-label="Send letter" disabled><canvas width="8" height="8"></canvas>SEND</button>
@@ -260,7 +261,7 @@ body.present .envunder{width:16%;left:9%;top:58%}
       </div>
       <div class="device-foot"><span class="grill"><i></i><i></i><i></i><i></i></span><span>ESP32 · resistive touch</span></div>
     </div>
-    <p class="hint">Draw with your mouse, trackpad or finger as if it were the stylus, then press Send.</p>
+    <p class="hint">Draw or write with your mouse, trackpad or finger as if it were the stylus, then press Send.</p>
   </section>
 
   <section class="mac" aria-label="Mac screen">
@@ -456,11 +457,13 @@ dInk.addEventListener('pointermove', e => {
 function endStroke(){ if (!drawing) return; letter.strokes.push(drawing); drawing = null; $('led').classList.remove('on'); refreshSend(); }
 dInk.addEventListener('pointerup', endStroke); dInk.addEventListener('pointercancel', endStroke);
 function redrawDevice(){ dx.clearRect(0, 0, PW, PH); for (const s of letter.strokes){ stamp(dx, s.pts[0][0], s.pts[0][1], s.size, s.tool === 'erase'); for (let i = 1; i < s.pts.length; i++) segment(dx, s.pts[i - 1], s.pts[i], s.size, s.tool === 'erase'); } }
+const PROMPTS = ['Draw what you see now', 'Draw someone a gift', 'Draw your favorite food', 'Draw today\'s weather', 'Draw a tiny monster', 'Draw your dream trip', 'Draw the person nearby', 'Draw a bird'];
+function newPrompt(){ const p = $('ph'), sm = document.createElement('small'); sm.textContent = 'or write anything'; p.replaceChildren(PROMPTS[Math.floor(Math.random() * PROMPTS.length)], sm); }
 function refreshSend(){ $('send').disabled = !letter.strokes.some(s => s.tool !== 'erase'); $('ph').hidden = letter.strokes.length > 0; }
 function pick(t){ tool = t; sfx.tap(); for (const [id, k] of [['tPen', 'pen'], ['tThick', 'thick'], ['tErase', 'erase']]) $(id).setAttribute('aria-pressed', k === t); }
 $('tPen').onclick = () => pick('pen'); $('tThick').onclick = () => pick('thick'); $('tErase').onclick = () => pick('erase');
 $('tUndo').onclick = () => { sfx.tap(); letter.strokes.pop(); redrawDevice(); refreshSend(); };
-$('clear').onclick = () => { sfx.tap(); letter = {strokes: []}; t0 = null; redrawDevice(); refreshSend(); };
+$('clear').onclick = () => { sfx.tap(); letter = {strokes: []}; t0 = null; redrawDevice(); newPrompt(); refreshSend(); };
 
 /* ================= little animation helper ================= */
 const anim = (ms, fn) => new Promise(res => { const d = reduce ? Math.min(ms, 150) : ms, s = now(); (function f(){ const k = Math.min(1, (now() - s) / d); fn(k); k < 1 ? requestAnimationFrame(f) : res(); })(); });
@@ -489,7 +492,7 @@ async function doSend(to){
   await anim(700, k => { const e = k * k; fx.clearRect(0, 0, 240, 160); const bx = ex - 6 + 150 * e, by = ey - 13 - 60 * e; fx.drawImage(ENV[0], Math.round(bx + 5), Math.round(by + 13)); fx.drawImage(flap(now()), Math.round(bx), Math.round(by)); });
   fx.clearRect(0, 0, 240, 160);
   // fresh paper and a "sent" note
-  letter = {strokes: []}; t0 = null; redrawDevice(); paper.style.transform = ''; paper.style.opacity = 1; refreshSend();
+  letter = {strokes: []}; t0 = null; redrawDevice(); newPrompt(); paper.style.transform = ''; paper.style.opacity = 1; refreshSend();
   const toast = document.createElement('div'); toast.className = 'toast'; toast.textContent = to === '*' ? 'SENT TO EVERYONE ✓' : `SENT TO ${to.toUpperCase()} ✓`; $('screen').appendChild(toast);
   setTimeout(() => toast.remove(), 1300);
   sending = false; presetTo = null;
@@ -750,7 +753,7 @@ async function connectDevice(){
   catch (e){ $('status').textContent = e && e.name === 'NotFoundError' ? 'No device picked. Plug it in, then try again.' : 'Couldn\'t open the device here. Open the Mac copy of this page in Chrome.'; return; }
   try { serialWriter = port.writable.getWriter(); } catch (e) { serialWriter = null; }
   audio(); btn.textContent = 'DEVICE CONNECTED'; btn.disabled = true; $('pConnect').textContent = 'CONNECTED'; $('pConnect').disabled = true;
-  $('status').textContent = 'Device connected. Write a letter on it and press Send.';
+  $('status').textContent = 'Device connected. Draw or write a letter on it and press Send.';
   const reader = port.readable.pipeThrough(new TextDecoderStream()).getReader();
   let pending = '';
   try {
@@ -957,7 +960,7 @@ function signIn(n){
   if (serialWriter) sendToDevice(JSON.stringify({hello: n})).catch?.(() => {});
   showView('home');
 }
-function startWriting(){ letter = {strokes: []}; t0 = null; redrawDevice(); refreshSend(); $('dTab').textContent = `${name}★`; showView('write'); }
+function startWriting(){ letter = {strokes: []}; t0 = null; redrawDevice(); newPrompt(); refreshSend(); $('dTab').textContent = `${name}★`; showView('write'); }
 async function readLetter(l){
   showView('read'); reading = l; sfx.open();
   const draft = letter.strokes; dx.clearRect(0, 0, PW, PH); $('ph').hidden = true; $('dTab').textContent = `${l.from}★`;
@@ -978,10 +981,10 @@ function webDeviceNotify(l){
 /* ================= tutorial: three steps, tap-through in the prototype, playing by itself on the Mac screen ================= */
 const present = () => document.body.classList.contains('present');
 const STEPS = () => [
-  {title: 'Write', text: present() ? 'Pick up the pen device, tap your name (or type it), and write a letter with the stylus.'
-                                   : 'On the device on the left, tap your name or type it, then write a letter. Your mouse or finger is the stylus.'},
+  {title: 'Draw', text: present() ? 'Pick up the pen device, tap your name (or type it), and draw or write a letter with the stylus.'
+                                  : 'On the device on the left, tap your name or type it, then draw or write a letter. Your mouse or finger is the stylus.'},
   {title: 'Send', text: 'Press SEND and choose who it is for: one person, or EVERYONE. A bluebird flies off with it.'},
-  {title: 'Watch', text: 'Letters to everyone write themselves again here, stroke by stroke. Letters to one person go into their mailbox below, sealed, for them to read on the device.'}
+  {title: 'Watch', text: 'Letters to everyone draw themselves again here, stroke by stroke. Letters to one person go into their mailbox below, sealed, for them to read on the device.'}
 ];
 let tutStep = 0, tutDone = null, tutTimer = null, tutOn = false;
 const tx = $('tutArt').getContext('2d'); tx.imageSmoothingEnabled = false;
@@ -1030,7 +1033,7 @@ let idleTimer = null;
 function armIdle(){
   clearTimeout(idleTimer); if (!present()) return;
   idleTimer = setTimeout(() => { if (busy) return; $('rpaper').classList.remove('open'); $('envunder').classList.remove('show'); scene.classList.remove('writing');
-    $('wait').hidden = false; $('status').textContent = 'Write a letter on the pen device and press Send.'; showTutorial(true); }, 25000);
+    $('wait').hidden = false; $('status').textContent = 'Draw or write a letter on the pen device and press Send.'; showTutorial(true); }, 25000);
 }
 
 /* ================= presentation mode (#present): only the Mac screen, full screen ================= */
@@ -1039,7 +1042,7 @@ function applyMode(){
   document.body.classList.toggle('present', on); $('pbar').hidden = !on;
   if (on){
     $('title').classList.add('gone'); $('emptyShelf').hidden = true;
-    if (!busy){ $('wait').hidden = false; $('status').textContent = 'Write a letter on the pen device and press Send.'; showTutorial(true); }
+    if (!busy){ $('wait').hidden = false; $('status').textContent = 'Draw or write a letter on the pen device and press Send.'; showTutorial(true); }
   } else if ($('tut').classList.contains('auto')) hideTutorial();
   requestAnimationFrame(sizeScene);
 }

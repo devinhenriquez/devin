@@ -5,7 +5,7 @@
   The flow, all on this device:
     1. WHO ARE YOU?   tap your name, or I'M NEW to type it on the keyboard
     2. YOUR MAILBOX   letters addressed to you; tap one and it writes itself stroke by stroke
-    3. WRITE          a handwritten letter with the stylus
+    3. WRITE          a letter (draw or write) with the stylus
     4. SEND TO...     EVERYONE (opens on the big screen) or one person (goes into their mailbox)
   Letters to a person are kept on this device until they sign in and read them.
   Every letter also goes to the Mac (USB cable and wirelessly) so the big screen can show it.
@@ -108,7 +108,7 @@ const char* ICON_UNDO[8]  = {"..#.....", ".##.....", "#######.", ".##....#", "..
 const char* ICON_SEND[8]  = {"...##...", "..####..", ".######.", "########", "...##...", "...##...", "...##...", "........"};
 const char* ICON_CLEAR[8] = {".######.", "########", ".#....#.", ".#.#.##.", ".#.#.##.", ".#.#.##.", ".#....#.", ".######."};
 const char* ICON_HOME[8]  = {"...##...", "..####..", ".######.", "########", ".##..##.", ".##..##.", ".##..##.", ".######."};
-uint16_t birdUp[16][20], birdDown[16][20], env[12][14];
+uint16_t birdUp[21][24], birdDown[21][24], env[12][14];
 const uint16_t CLEAR_PX = 0x0001;
 
 void drawIcon(const char* rows[8], int x, int y, int s, uint16_t col) {
@@ -134,19 +134,12 @@ bool inPoly(float px, float py, const float (*p)[2], int n) {
   return in;
 }
 float sqf(float v) { return v * v; }
-void makeBird(uint16_t (&g)[16][20], bool up) {
-  for (int y = 0; y < 16; y++) for (int x = 0; x < 20; x++) {
-    g[y][x] = CLEAR_PX;
-    bool body = sqf((x - 9) / 5.6f) + sqf((y - 9.5f) / 3.7f) <= 1, head = sqf(x - 14.0f) + sqf(y - 6.0f) <= 3.3f * 3.3f;
-    bool tail = x >= 1 && x <= 4 && fabsf(y - 9.0f) <= (x - 1) * .7f;
-    if (tail || body || head) g[y][x] = SKY;
-    if (body && y >= 10 && x >= 6) g[y][x] = PAPER;
-    if (head && x >= 15 && y >= 6) g[y][x] = PAPER;
-  }
-  g[5][15] = DEEP; g[6][18] = BEAK; g[7][18] = BEAK;
-  const float wu[4][2] = {{6, 8}, {12, 8}, {8, 1}, {4, 2}}, wd[4][2] = {{6, 9}, {12, 9}, {9, 15}, {5, 14}};
-  for (int y = 0; y < 16; y++) for (int x = 0; x < 20; x++) if (inPoly(x + .5f, y + .5f, up ? wu : wd, 4)) g[y][x] = WING;
-  outline(g);
+// the bird: the solid pixel silhouette from the Bluebird SVGs (poses 1-up and 5-down), at half size
+const char* BIRD_UP[21] = {".....###................", ".....###................", "....#####...............", "...#######..............", "....#######.............", "...#########....#.....#.", "....########...###..###.", "...#########..########..", ".....########.########..", ".....################...", ".....###############....", "......############......", ".......#########........", ".........####...........", "........####............", ".......######...........", ".......######...........", "......#######...........", ".....#######............", ".....#######............", ".......###.............."};
+const char* BIRD_DOWN[21] = {"........................", "........................", "........................", "........................", "........................", "................#.......", "...............###......", "..............######....", "..............###.......", "............####........", "...........#####........", "........##########......", ".....###############....", "...##################...", "..##########...#######..", "..###########...#######.", "....#.#######.....#.#...", "......#######...........", ".....#######............", ".....#######............", ".......###.............."};
+void makeBird(uint16_t (&g)[21][24], bool up) {
+  const char** rows = up ? BIRD_UP : BIRD_DOWN;
+  for (int y = 0; y < 21; y++) for (int x = 0; x < 24; x++) g[y][x] = rows[y][x] == '#' ? DEEP : CLEAR_PX;
 }
 void makeEnvelope() {
   for (int y = 0; y < 12; y++) for (int x = 0; x < 14; x++) env[y][x] = CLEAR_PX;
@@ -238,9 +231,15 @@ void redrawInk() {
     for (int i = 1; i < s.count; i++) segmentTo(pts[s.start + i - 1], pts[s.start + i], s.size, s.tool == ERASE, me.c_str());
   }
 }
+// a little prompt on the blank paper, so nobody stares at an empty page
+const char* PROMPTS[] = {"Draw what you see now", "Draw someone a gift", "Draw your favorite food", "Draw today's weather",
+                         "Draw a tiny monster", "Draw your dream trip", "Draw the person nearby", "Draw a bird"};
 void drawWriting() {
   tft.fillScreen(SCREEN); drawTools(); blankPaper(); drawTab();
-  if (strokes.empty()) text("write here with the pen", PX + PW / 2, PY + 150, LINEC, &fonts::Font2, textdatum_t::middle_center);
+  if (strokes.empty()) {
+    text(PROMPTS[random(sizeof PROMPTS / sizeof PROMPTS[0])], PX + PW / 2, PY + 140, SKY, &fonts::Font4, textdatum_t::middle_center);
+    text("or write anything", PX + PW / 2, PY + 172, SKY, &fonts::Font2, textdatum_t::middle_center);
+  }
   redrawInk();
 }
 
@@ -417,7 +416,7 @@ void showHome() {
   screen = HOME; btns.clear();
   char h[40]; snprintf(h, sizeof h, "Hi, %s*", me.c_str()); heading(h);
   std::vector<MailInfo> mine = mailFor(me);
-  char sub[48]; if (mine.empty()) snprintf(sub, sizeof sub, "No letters yet. Write one to someone!");
+  char sub[48]; if (mine.empty()) snprintf(sub, sizeof sub, "No letters yet. Draw or write one!");
   else snprintf(sub, sizeof sub, "You have %d letter%s.", (int)mine.size(), mine.size() > 1 ? "s" : "");
   text(sub, 240, 42, DEEP, &fonts::Font2, textdatum_t::top_center);
   const int per = 4; int pages = std::max(1, (int)((mine.size() + per - 1) / per)); page %= pages;
@@ -427,7 +426,7 @@ void showHome() {
     Box b{20, 70 + i * 52, 300, 44}; addBtn(b, l, false, B_LETTER + mine[k].num);
     if (!mine[k].read) { tft.fillRect(b.x + b.w - 50, b.y + 12, 40, 20, BEAK); text("NEW", b.x + b.w - 30, b.y + 23, PAPER, &fonts::Font0, textdatum_t::middle_center); }
   }
-  drawSprite(birdDown, 368, 64, 3);
+  drawSprite(birdUp, 376, 72, 2);
   addBtn({336, 124, 128, 72}, "WRITE", true, B_WRITE);
   addBtn({336, 206, 128, 42}, "NOT YOU?", false, B_NOTYOU);
   if (pages > 1) addBtn({336, 258, 128, 42}, "MORE", false, B_MORE);
@@ -470,16 +469,16 @@ void sendAnimation() {
   int prevX = PX - 60, prevY = PY + 40;
   for (int k = 0; k <= 16; k++) {
     float e = k / 16.0f; e = e * e * (3 - 2 * e);
-    int bx = PX - 60 + (ex - 18 - (PX - 60)) * e, by = PY + 40 + (ey - 44 - (PY + 40)) * e;
-    tft.fillRect(prevX, prevY, 20 * S, 16 * S, SCREEN); drawSprite(env, ex, ey, S);
+    int bx = PX - 60 + (ex - 15 - (PX - 60)) * e, by = PY + 40 + (ey - 48 - (PY + 40)) * e;
+    tft.fillRect(prevX, prevY, 24 * S, 21 * S, SCREEN); drawSprite(env, ex, ey, S);
     if (k % 2) drawSprite(birdUp, bx, by, S); else drawSprite(birdDown, bx, by, S);
     prevX = bx; prevY = by; delay(22);
   }
   for (int k = 1; k <= 18; k++) {
     float e = k / 18.0f; e *= e;
-    int nx = ex - 18 + 260 * e, ny = ey - 44 - 90 * e;
-    tft.fillRect(prevX, prevY, 20 * S, 16 * S + 40, SCREEN);
-    drawSprite(env, nx + 15, ny + 38, S);
+    int nx = ex - 15 + 260 * e, ny = ey - 48 - 90 * e;
+    tft.fillRect(prevX, prevY, 24 * S, 21 * S + 40, SCREEN);
+    drawSprite(env, nx + 15, ny + 44, S);
     if (k % 2) drawSprite(birdUp, nx, ny, S); else drawSprite(birdDown, nx, ny, S);
     prevX = nx; prevY = ny; delay(22);
   }
