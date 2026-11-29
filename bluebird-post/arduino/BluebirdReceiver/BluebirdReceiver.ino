@@ -4,6 +4,7 @@
 
   It listens for letters from the pen device over ESP-NOW, puts the pieces back together,
   and passes each finished letter to the Mac as one line starting "LETTER ".
+  While someone is making a postcard it also passes the device's live hints ("LIVE " lines: pen position, ink, side).
   It also carries replies the other way: when the Mac page sends a line starting "REPLY ",
   it sends that letter to the pen device and reports "LOG REPLY OK" or "LOG REPLY FAIL".
 
@@ -31,6 +32,8 @@ volatile bool ready = false;
 volatile bool ackPending = false; volatile uint16_t ackIdV = 0, ackSeqV = 0;
 // answers from the device to the reply pieces we send
 volatile int gotAckSeq = -1; volatile uint16_t gotAckId = 0;
+// the newest live hint (someone is making a postcard); older ones are simply replaced
+char liveBuf[244]; volatile int liveLen = 0; volatile bool liveReady = false;
 
 #if ESP_ARDUINO_VERSION_MAJOR >= 3
 void onRecv(const esp_now_recv_info_t* info, const uint8_t* d, int len) {
@@ -38,6 +41,7 @@ void onRecv(const esp_now_recv_info_t* info, const uint8_t* d, int len) {
 void onRecv(const uint8_t* mac, const uint8_t* d, int len) {
 #endif
   if (len >= 7 && d[0] == 'B' && d[1] == 'P' && d[2] == 'A') { gotAckId = d[3] | (d[4] << 8); gotAckSeq = d[5] | (d[6] << 8); return; }
+  if (len > 3 && len <= 243 && d[0] == 'B' && d[1] == 'P' && d[2] == 'L') { if (!liveReady) { memcpy(liveBuf, d + 3, len - 3); liveLen = len - 3; liveReady = true; } return; }
   if (len < 10 || d[0] != 'B' || d[1] != 'P' || d[2] != 'D' || ready) return;
   uint16_t id = d[3] | (d[4] << 8), seq = d[5] | (d[6] << 8), total = d[7] | (d[8] << 8); int n = d[9];
   if (n > len - 10 || total == 0 || seq >= total) return;
@@ -92,6 +96,7 @@ void loop() {
     uint8_t a[7] = {'B', 'P', 'A', (uint8_t)(ackIdV & 255), (uint8_t)(ackIdV >> 8), (uint8_t)(ackSeqV & 255), (uint8_t)(ackSeqV >> 8)};
     esp_now_send(BCAST, a, sizeof a);
   }
+  if (liveReady) { Serial.print("LIVE "); Serial.write((const uint8_t*)liveBuf, liveLen); Serial.println(); liveReady = false; }
   if (ready) {
     Serial.print("LETTER "); Serial.write((const uint8_t*)buf.data(), buf.size()); Serial.println();
     lastDone = curId; ready = false; curTotal = 0;   // ready for the next letter (resends of an old piece are ignored by id)

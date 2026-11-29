@@ -369,8 +369,9 @@ void needBothSides() {
   delay(1300);
   if (here) flipCard(); else { blankSide(); if (sideEmpty()) drawPrompt(); else redrawInk(); }
 }
+void liveFlip();
 void flipCard() {
-  flipAnim(); onBack = !onBack;
+  flipAnim(); onBack = !onBack; liveFlip();
   if (onBack && tool == FILL) tool = PEN;
   drawTools(); blankSide(); if (sideEmpty()) drawPrompt(); else redrawInk();
 }
@@ -524,6 +525,32 @@ bool radioSend(const std::string& msg) {
 // to the Mac: over the cable and wirelessly
 bool toMac(const std::string& json) { Serial.print("LETTER "); Serial.println(json.c_str()); return radioSend(json); }
 
+// ---------- live hints: while a postcard is being made, the Mac sees THAT it is happening (where the pen is,
+// which ink, which side), never the drawing itself. One short line each: LIVE {"e":"start"|"pen"|"tap"|"flip"|"end",...}
+uint32_t lastLive = 0, lastLiveStart = 0;
+void liveSend(const char* json) {
+  Serial.print("LIVE "); Serial.println(json);
+  if (!radioOK) return;
+  uint8_t b[250]; int n = std::min((int)strlen(json), 240);
+  b[0] = 'B'; b[1] = 'P'; b[2] = 'L'; memcpy(b + 3, json, n);
+  esp_now_send(BCAST, b, 3 + n);   // fire and forget: a lost hint doesn't matter
+}
+void liveStart() {
+  lastLiveStart = millis();
+  char m[96]; snprintf(m, sizeof m, "{\"e\":\"start\",\"from\":\"%s\",\"to\":\"%s\",\"s\":%d}", me.c_str(), presetTo.c_str(), onBack ? 1 : 0);
+  liveSend(m);
+}
+void liveFlip() { if (screen != WRITE) return; char m[32]; snprintf(m, sizeof m, "{\"e\":\"flip\",\"s\":%d}", onBack ? 1 : 0); liveSend(m); }
+void liveEnd() { liveSend("{\"e\":\"end\"}"); }
+// x, y on the card; a tap is a fill or a stamp
+void livePen(int x, int y, bool tap) {
+  if (!tap && millis() - lastLive < 70) return;
+  lastLive = millis();
+  uint8_t c = tool == ERASE ? 0 : tool == STAMP ? STAMP_COLOR[stampIdx] : inkIdx;
+  char m[96]; snprintf(m, sizeof m, "{\"e\":\"%s\",\"x\":%d,\"y\":%d,\"c\":%d,\"s\":%d}", tap ? "tap" : "pen", x, y, c, onBack ? 1 : 0);
+  liveSend(m);
+}
+
 // ---------- screens ----------
 std::vector<std::pair<Box, int>> btns;   // the buttons on the current screen and what each one does
 void addBtn(const Box& b, const char* label, bool primary, int id) { button(b, label, primary); btns.push_back(std::make_pair(b, id)); }
@@ -589,7 +616,7 @@ void showPick() {
   if (pages > 1) addBtn({320, 268, 140, 40}, "MORE NAMES", false, B_MORE);
 }
 void startWriting(const std::string& to) {
-  presetTo = to; pts.clear(); strokes.clear(); t0 = 0; tool = PEN; onBack = true; screen = WRITE; btns.clear(); drawWriting();
+  presetTo = to; pts.clear(); strokes.clear(); t0 = 0; tool = PEN; onBack = true; screen = WRITE; btns.clear(); drawWriting(); liveStart();
 }
 void signIn(const std::string& n) {
   me = n; addName(n); page = 0;
@@ -807,6 +834,7 @@ void startStroke(int x, int y) {
   strokes.push_back(Stroke{(uint8_t)tool, size, (uint16_t)pts.size(), 1, color, curSide()}); pts.push_back(p);
   applyStroke(pts, strokes.back(), true);
   drawing = tool == PEN || tool == ERASE;            // a fill or a stamp is a single tap
+  livePen(p.x, p.y, !drawing);
   if (!drawing) drawSend();
 }
 
@@ -824,6 +852,7 @@ void loop() {
     wasTouch = t; delay(8); return;
   }
   // the writing screen
+  if (millis() - lastLiveStart > 5000) liveStart();   // a heartbeat, so a Mac that connects late still sees it
   // Resistive touch is noisy: the first reading after the pen lands is often off, readings jitter,
   // and light pressure drops out for a moment mid-stroke. So the first readings are skipped, the rest
   // are smoothed, sudden jumps are ignored, and a stroke only ends once the pen has been up a little while.
@@ -847,7 +876,7 @@ void loop() {
         strokes.erase(std::remove_if(strokes.begin(), strokes.end(), [](const Stroke& st) { return st.side == curSide(); }), strokes.end());
         if (strokes.empty()) { pts.clear(); t0 = 0; }
         drawWriting(); }
-      else if (bHome.hit(x, y))  { page = 0; presetTo.clear(); showHome(); }
+      else if (bHome.hit(x, y))  { liveEnd(); page = 0; presetTo.clear(); showHome(); }
       else if (bSend.hit(x, y)) { if (hasInk()) sendTo(presetTo.size() ? presetTo : std::string("*")); else if (sideHasInk(0) || sideHasInk(1)) needBothSides(); }
       else if (y >= STRIP_Y - 2) {   // the strip under the card
         if (tool == STAMP) { for (int i = 0; i < 4; i++) if (stampBox(i).hit(x, y)) { stampIdx = i; drawStrip(); } }
@@ -871,7 +900,7 @@ void loop() {
         const Pt last = pts.back();
         if (abs(p.x - last.x) + abs(p.y - last.y) >= 2) {
           inkLine(last, p, strokes.back().size, inkOf(strokes.back()));
-          pts.push_back(p); strokes.back().count++;
+          pts.push_back(p); strokes.back().count++; livePen(p.x, p.y, false);
         }
       }
     }

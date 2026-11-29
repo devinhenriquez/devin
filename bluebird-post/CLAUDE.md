@@ -11,8 +11,9 @@ Devin's final project for NMDE (due **December 6**). An ESP32 pen device sends h
 ## Protocol (serial, 921600 baud, one line per message)
 - Device → Mac: `LETTER {"from","to","s":[[tool,size,[x,y,t,...],ink],...]}` — tool p pen / e eraser / f fill / s stamp (size = stamp shape); ink 0–7, side (0 front/picture, 1 back/message). Old letters (no ink) go on the back; the first postcards (no side) on the front. `to` is a name or `*` for everyone. `LETTER {"hello":"Name"}` on sign-in. Old strokes without ink are navy; `t` (old thick pen) is a pen.
 - Drawing must match on both sides (fills!): squares of `size` centered with `size/2`, lines stepped with integer division, nothing painted above y=22 (the tab row), 4-connected flood fill on the color map. `index.html` mirrors the device code; check parity when changing either.
+- Live hints while a postcard is being made: `LIVE {"e":"start","from","to","s"}` (also a heartbeat every 5 s), `LIVE {"e":"pen"|"tap","x","y","c","s"}` (card coordinates, ink, side; pen throttled to 70 ms), `LIVE {"e":"flip","s"}`, `LIVE {"e":"end"}` (HOME). The Mac shows only that it's happening (blank card, nib, sparks, flips), never the drawing; a delivery takes over. Radio type `L` (fire and forget); the receiver passes the newest one on.
 - Mac → device: `REPLY {...}`; device answers `LOG REPLY OK` / `LOG REPLY FAIL`.
-- Radio packets: `B`,`P`, type (`D` data / `A` ack), id, seq, total, len, up to 238 bytes; acks sent from `loop()`, 6 retries × 60 ms.
+- Radio packets: `B`,`P`, type (`D` data / `A` ack / `L` live hint, JSON right after the type), id, seq, total, len, up to 238 bytes; acks sent from `loop()`, 6 retries × 60 ms.
 
 ## Design
 White and blue only: --sky #2F86EB, --deep #1749A8, --ink #14357F, --line #C9DEF8, --mist #EEF5FF, one warm accent --beak #FFC21A. Silkscreen for display text, DotGothic16 for body. The bird is a solid deep-blue pixel silhouette (two poses, wings up and down); resting and landed birds use wings up. Small ink birds lift off finished letters.

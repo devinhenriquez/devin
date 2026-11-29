@@ -34,6 +34,8 @@ Hold the screen while pressing reset to recalibrate the touch, or to erase all n
 
 Click **PRESENTATION MODE**, then **CONNECT DEVICE**, pick the port, then **FULL SCREEN**.
 
+While someone is making a postcard, the Mac shows a blank card with the bird watching and a little nib following the pen (sparks in the ink being used, and the card turns over when they FLIP). The drawing itself only appears when it's delivered.
+
 Keys: **D** delivers the last saved postcard (backup if the hardware acts up) · **R** replay · **T** how-to · **F** full screen · **W** draw from the Mac · **P** let private postcards open on the big screen.
 
 **First test:** upload the device sketch, close the Arduino Serial Monitor, open the page in Chrome, CONNECT DEVICE, pick the board's port, tap POSTCARD +, choose EVERYONE, draw or write something and press SEND.

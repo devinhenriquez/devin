@@ -589,7 +589,7 @@ function newStroke(st, p, t){
 }
 /* drawing on a card with the pen, fill bucket, eraser and stamps: the device on this page, and the Mac's own pad */
 function makeSurface(cv, st, clock = {t0: null}, side = 0){   // side: 0 the front, 1 the back; both sides of a card share one clock
-  const card = makeCard(cv), sf = {card, st, side, clock, strokes: [], cur: null, onchange: null, onstart: null, onend: null, locked: () => false};
+  const card = makeCard(cv), sf = {card, st, side, clock, strokes: [], cur: null, onchange: null, onstart: null, onend: null, onmove: null, locked: () => false};
   const changed = () => sf.onchange && sf.onchange();
   cv.addEventListener('pointerdown', e => {
     if (sf.locked()) return;
@@ -609,6 +609,7 @@ function makeSurface(cv, st, clock = {t0: null}, side = 0){   // side: 0 the fro
       const p = cardPos(cv, ev), l = sf.cur.pts[sf.cur.pts.length - 1];
       if (p[0] === l[0] && p[1] === l[1]) continue;
       card.line(l, p, sf.cur.size, inkOf(sf.cur)); sf.cur.pts.push([p[0], p[1], Math.round(now() - clock.t0)]);
+      sf.onmove && sf.onmove(p, sf.cur);
     }
   });
   const end = () => { if (!sf.cur) return; sf.strokes.push(sf.cur); sf.cur = null; sf.onend && sf.onend(); changed(); };
@@ -643,9 +644,17 @@ let devBack = true;   // the back (the message) comes first
 const surf = () => devBack ? surfB : surfF;
 for (const sf of [surfF, surfB]){
   sf.locked = () => sending;
-  sf.onstart = () => { $('ph').hidden = true; $('led').classList.add('on'); };
+  sf.onstart = s => { $('ph').hidden = true; $('led').classList.add('on'); devLive(s.pts[0], s, s.tool === 'fill' || s.tool === 'stamp'); };
+  sf.onmove = (p, s) => devLive(p, s, false);
   sf.onend = () => $('led').classList.remove('on');
   sf.onchange = () => { refreshSend(); setTimeout(() => $('led').classList.remove('on'), 250); };
+}
+// live hints from the device on this page, the same ones the real device sends over the cable
+let devLiveAt = 0;
+function devLive(p, s, tap){
+  if (devView !== 'write' || sending) return;
+  if (!tap && now() - devLiveAt < 70) return; devLiveAt = now();
+  liveEvent({e: tap ? 'tap' : 'pen', x: p[0], y: p[1], c: s.tool === 'erase' ? 0 : s.color, s: devBack ? 1 : 0});
 }
 const cardFor = to => !to || to === '*' ? 'everyone' : `${to}★`;
 const both = () => [...surfF.strokes, ...surfB.strokes].sort((a, b) => a.pts[0][2] - b.pts[0][2]);
@@ -669,6 +678,7 @@ async function flipDev(back = !devBack){   // the card narrows to a sliver and o
   const paper = $('paper');
   await anim(140, k => { paper.style.transform = `scaleX(${1 - k})`; });
   showDevSide(back);
+  if (devView === 'write' && !sending) liveEvent({e: 'flip', s: back ? 1 : 0});
   await anim(140, k => { paper.style.transform = `scaleX(${k})`; });
   paper.style.transform = '';
 }
@@ -819,7 +829,9 @@ function prepCard(l){   // a fresh card: the front up if it has a picture, other
 function deliver(l){
   hideTutorial(); clearTimeout(idleTimer);
   if (!shelf.includes(l)){ shelf.unshift(l); renderShelf(); if (!l.sample) saveShelf(); }   // saved the moment it arrives
-  queue.push(l); if (!busy) next();
+  queue.push(l);
+  if (live.on){ liveStop(true); $('rpaper').classList.remove('open'); $('envunder').classList.remove('show'); scene.classList.remove('writing'); }   // the real postcard takes over from the live hints
+  if (!busy){ if (live.starting) live.starting.then(() => { if (!busy) next(); }); else next(); }
 }
 async function next(){
   const l = queue.shift(); if (!l) return;
@@ -964,6 +976,7 @@ function fromDevice(j){
 function handleLine(line){
   if (line === 'LOG REPLY OK'){ $('status').textContent = 'Your reply landed on the device.'; sfx.done(); return; }
   if (line === 'LOG REPLY FAIL'){ $('status').textContent = "The reply didn't reach the device. Is it switched on and nearby?"; return; }
+  if (line.startsWith('LIVE ')){ try { liveEvent(JSON.parse(line.slice(5))); } catch (e) {} return; }
   if (!line.startsWith('LETTER ')) return;
   try {
     const j = JSON.parse(line.slice(7));
@@ -1163,7 +1176,7 @@ function signIn(n){
   if (serialWriter) sendToDevice(JSON.stringify({hello: n})).catch?.(() => {});
   showView('home');
 }
-function startWriting(){ surfF.clear(); surfB.clear(); devClock.t0 = null; pick('pen'); showDevSide(true); showView('write'); }
+function startWriting(){ surfF.clear(); surfB.clear(); devClock.t0 = null; pick('pen'); showDevSide(true); showView('write'); liveEvent({e: 'start', from: name, to: presetTo || '*', s: 1}); }
 /* plays a postcard on the device on this page (front, flip, back) and gives back a way to return to the draft */
 async function showCardOnDevice(l){
   const dF = surfF.strokes, dB = surfB.strokes, wasBack = devBack;
@@ -1181,7 +1194,7 @@ async function readLetter(l){
   r1.onclick = () => { sfx.tap(); presetTo = l.from; startWriting(); };
   r2.onclick = () => { sfx.tap(); restore(); showView('home'); };
 }
-$('homeBtn').onclick = () => { sfx.tap(); presetTo = null; showView('home'); };
+$('homeBtn').onclick = () => { sfx.tap(); presetTo = null; showView('home'); liveEvent({e: 'end'}); };
 function webDeviceNotify(l){
   if (!same(l.to, name)) return;
   if (devView === 'home'){ showView('home'); return; }
@@ -1245,6 +1258,97 @@ function armIdle(){
   clearTimeout(idleTimer); if (!present()) return;
   idleTimer = setTimeout(() => { if (busy) return; $('rpaper').classList.remove('open'); $('envunder').classList.remove('show'); scene.classList.remove('writing');
     $('wait').hidden = false; $('status').textContent = 'Make a postcard on the pen device and press Send.'; showTutorial(true); }, 25000);
+}
+
+/* ================= live hints: someone is making a postcard right now =================
+   The Mac shows THAT it's happening (a blank card, the bird watching, a nib where the pen is, sparks in the ink
+   being used, the card turning when they FLIP), never WHAT: the drawing itself only appears when it's delivered. */
+const live = {on: false, from: '', to: '*', side: 1, pen: null, disp: null, ink: 1, at: 0, bursts: [], timer: null, raf: 0, starting: null};
+function liveStatus(){
+  const who = live.from ? `${cleanName(live.from)}★` : 'Someone', to = live.to && live.to !== '*' ? `${cleanName(live.to)}★` : 'everyone';
+  $('status').textContent = live.side ? `${who} is writing a postcard to ${to}…` : `${who} is drawing the front of a postcard for ${to}…`;
+}
+function liveTabs(){
+  $('rTab').textContent = live.from ? `From ${cleanName(live.from)}★` : 'A new postcard';
+  $('rTabB').textContent = live.to && live.to !== '*' ? `To ${cleanName(live.to)}★` : 'To everyone';
+}
+function liveEvent(j){
+  if (!j || typeof j !== 'object') return;
+  if (j.e === 'end'){ liveStop(false); return; }
+  if (busy || !$('reply').hidden){ if (live.on) liveStop(true); return; }   // a delivery, a replay or a reply has the screen
+  clearTimeout(live.timer); live.timer = setTimeout(() => liveStop(false), 20000);   // the device went quiet: put the card away
+  const side = +j.s === 0 ? 0 : 1;
+  if (!live.on){ liveBegin(j, side); return; }
+  if (j.e === 'start'){ live.from = String(j.from || live.from); live.to = String(j.to || live.to); liveTabs(); }
+  if (side !== live.side){ live.side = side; setFace(side, true); sfx.flip(); live.disp = null; }
+  if (j.e === 'pen' || j.e === 'tap'){
+    const x = Math.max(0, Math.min(PW, +j.x || 0)), y = Math.max(0, Math.min(PH, +j.y || 0));
+    if (!live.disp || Math.abs(x - live.disp[0]) + Math.abs(y - live.disp[1]) > 60 || now() - live.at > 300) live.disp = [x, y];   // a new stroke: jump there
+    live.pen = [x, y]; live.ink = Math.max(0, Math.min(7, +j.c || 0)); live.at = now();
+    if (j.e === 'tap') live.bursts.push({x, y, ink: live.ink, t: now()});
+  }
+  liveStatus();
+}
+function liveBegin(j, side){
+  live.on = true; live.from = String(j.from || ''); live.to = String(j.to || '*'); live.side = side;
+  live.pen = null; live.disp = null; live.bursts = [];
+  hideTutorial(); clearTimeout(idleTimer); $('wait').hidden = true;
+  rCard.clear(); rCardB.clear(); rcx.clearRect(0, 0, PW, PH); rcxB.clearRect(0, 0, PW, PH);
+  for (const c of [rInk, rInkB]){ c.style.transition = 'none'; c.style.opacity = 1; void c.offsetWidth; c.style.transition = ''; }
+  setFace(side, false); liveTabs(); postmark({at: new Date()}); flock.length = 0;
+  const rp = $('rpaper'), wasOpen = rp.classList.contains('open');
+  rp.classList.add('open'); $('envunder').classList.add('show'); scene.classList.add('writing');
+  if (!wasOpen) sfx.open();
+  liveStatus();
+  cancelAnimationFrame(live.raf); live.raf = requestAnimationFrame(liveFrame);
+  // the bird hops over to watch, once the card has opened
+  live.starting = sleep(wasOpen ? 0 : 560)
+    .then(() => live.on && !busy && birdState === 'perch' ? flyBird(perchPos(), watchPos(), 700, false) : null)
+    .then(() => { if (live.on && !busy && birdState === 'fly') birdState = 'watch'; live.starting = null; });
+}
+// a small nib where the pen is, with sparks of whatever ink is being used; taps (fills, stamps) burst
+function liveFrame(){
+  if (!live.on) return;
+  if (busy){ liveStop(true); return; }
+  const cx = live.side ? rcxB : rcx, other = live.side ? rcx : rcxB, t = now();
+  other.clearRect(0, 0, PW, PH); cx.clearRect(0, 0, PW, PH);
+  const ink = k => k ? INKS[k] || C.sky : C.line, fresh = t - live.at;
+  if (live.pen && fresh < 1800){
+    if (!live.disp) live.disp = [...live.pen];
+    live.disp[0] += (live.pen[0] - live.disp[0]) * .35; live.disp[1] += (live.pen[1] - live.disp[1]) * .35;
+    const px = Math.round(live.disp[0]), py = Math.round(live.disp[1]), moving = fresh < 160;
+    cx.globalAlpha = fresh < 900 ? 1 : 1 - (fresh - 900) / 900;
+    cx.fillStyle = C.sky; cx.fillRect(px - 4, py - 4, 8, 8); cx.fillStyle = C.paper; cx.fillRect(px - 2, py - 2, 4, 4);
+    if (moving && !reduce) for (let i = 0; i < 3; i++){
+      const sx = px + Math.round((Math.random() - .5) * 20), sy = py + Math.round((Math.random() - .5) * 20);
+      cx.fillStyle = i ? ink(live.ink) : C.beak; cx.fillRect(sx, sy, 2, 2); if (!i){ cx.fillRect(sx - 2, sy, 1, 2); cx.fillRect(sx + 2, sy, 1, 2); }
+    }
+    cx.globalAlpha = 1;
+    scratchLevel(moving ? .045 : 0);
+  } else scratchLevel(0);
+  for (let i = live.bursts.length - 1; i >= 0; i--){
+    const b = live.bursts[i], k = (t - b.t) / 450;
+    if (k >= 1){ live.bursts.splice(i, 1); continue; }
+    cx.fillStyle = ink(b.ink);
+    for (let a = 0; a < 8; a++){ const r = 6 + 22 * k, an = a / 8 * Math.PI * 2; cx.fillRect(Math.round(b.x + Math.cos(an) * r) - 1, Math.round(b.y + Math.sin(an) * r) - 1, 3, 3); }
+  }
+  live.raf = requestAnimationFrame(liveFrame);
+}
+// quick: something else is taking the screen right now, so just let go of it
+function liveStop(quick){
+  if (!live.on) return;
+  live.on = false; clearTimeout(live.timer); cancelAnimationFrame(live.raf);
+  rcx.clearRect(0, 0, PW, PH); rcxB.clearRect(0, 0, PW, PH); scratchLevel(0);
+  if (quick){ if (birdState === 'watch') birdState = 'perch'; return; }
+  const from = birdState === 'watch' ? watchPos() : null;
+  $('rpaper').classList.remove('open'); $('envunder').classList.remove('show'); scene.classList.remove('writing');
+  $('wait').hidden = false; $('status').textContent = current ? `Postcard from ${current.from}★, ${time(current.at)}. Press REPLY to answer it.` : 'Make a postcard on the pen device and press Send.';
+  (live.starting || Promise.resolve()).then(async () => {
+    if (live.on || busy) return;
+    if (from && birdState === 'watch') await flyBird(from, perchPos(), 700, true);
+    if (!live.on && !busy && (birdState === 'fly' || birdState === 'watch')) birdState = 'perch';
+    armIdle();
+  });
 }
 
 /* ================= presentation mode (#present): only the Mac screen, full screen ================= */
