@@ -92,6 +92,7 @@ std::string presetTo;               // set when writing back
 std::string typed;                  // the name being typed
 int page = 0;
 struct MailInfo { int num; std::string from, to; bool read; };
+struct Letter { std::string from, to; std::vector<Pt> pts; std::vector<Stroke> strokes; };
 std::vector<MailInfo> mail;
 
 // ---------- pixel art ----------
@@ -257,7 +258,6 @@ std::string field(const std::string& j, const char* key) {   // reads "key":"val
   a += k.size(); size_t b = j.find('"', a); if (b == std::string::npos) return "";
   return j.substr(a, std::min((size_t)12, b - a));
 }
-struct Letter { std::string from, to; std::vector<Pt> pts; std::vector<Stroke> strokes; };
 bool parseLetter(const std::string& j, Letter& L) {
   L.pts.clear(); L.strokes.clear(); L.from = field(j, "from"); L.to = field(j, "to");
   if (L.from.empty()) L.from = "Friend";
