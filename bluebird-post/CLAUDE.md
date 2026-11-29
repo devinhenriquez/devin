@@ -1,14 +1,16 @@
 # Bluebird Post
 
-Devin's final project for NMDE (due **December 6**). An ESP32 pen device sends handwritten letters to a Mac page, where a pixel bluebird delivers them and they rewrite themselves stroke by stroke. Replaced the earlier "Breath Song" idea (see `../breath-song/`).
+Devin's final project for NMDE (due **December 6**). An ESP32 pen device sends hand-drawn postcards to a Mac page, where a pixel bluebird delivers them and they draw themselves again stroke by stroke (fills pour, stamps pop). Replaced the earlier "Breath Song" idea (see `../breath-song/`).
 
 ## Files
 - `index.html` — the Mac page: one self-contained file (HTML, CSS, JS). Edit it directly.
-- `arduino/BluebirdDevice/BluebirdDevice.ino` — the 3.5" ESP32 ST7796 resistive touchscreen (LovyanGFX). Screens: WHO, TYPE, HOME (mailbox), WRITE, TOPICK (send to), READ. Letters and names live in LittleFS (`/mail/N.u` unread, `.r` read, `/names.txt`).
+- `arduino/BluebirdDevice/BluebirdDevice.ino` — the 3.5" ESP32-32E (ST7796, resistive touch, LovyanGFX, SPI 27 MHz, backlight pin 27). Screens: WHO, TYPE, HOME (mailbox), TOPICK (draw for… — picked before drawing), WRITE (the postcard), READ.
+  Tools: pen, fill, eraser, stamps (heart, star, tulip, bird), undo; 4 sizes; 8 inks (0 paper, navy, sky, yellow, red, green, brown, pink). A 4-bit color map of the 376×262 card (cbuf) backs the flood fill. Letters and names live in LittleFS (`/mail/N.u` unread, `.r` read, `/names.txt`).
 - `arduino/BluebirdReceiver/BluebirdReceiver.ino` — plain ESP32 on the Mac's USB; bridges ESP-NOW and serial.
 
 ## Protocol (serial, 921600 baud, one line per message)
-- Device → Mac: `LETTER {"from","to","s":[["p",3,[x,y,t,...]]]}` (`to` is a name or `*` for everyone); `LETTER {"hello":"Name"}` on sign-in.
+- Device → Mac: `LETTER {"from","to","s":[[tool,size,[x,y,t,...],ink],...]}` — tool p pen / e eraser / f fill / s stamp (size = stamp shape); ink 0–7. `to` is a name or `*` for everyone. `LETTER {"hello":"Name"}` on sign-in. Old strokes without ink are navy; `t` (old thick pen) is a pen.
+- Drawing must match on both sides (fills!): squares of `size` centered with `size/2`, lines stepped with integer division, nothing painted above y=22 (the tab row), 4-connected flood fill on the color map. `index.html` mirrors the device code; check parity when changing either.
 - Mac → device: `REPLY {...}`; device answers `LOG REPLY OK` / `LOG REPLY FAIL`.
 - Radio packets: `B`,`P`, type (`D` data / `A` ack), id, seq, total, len, up to 238 bytes; acks sent from `loop()`, 6 retries × 60 ms.
 

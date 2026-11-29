@@ -1,6 +1,6 @@
 # Bluebird Post
 
-Write a letter by hand on a small pen device. A pixel bluebird carries it to the big screen, where it writes itself again, stroke by stroke. Then the ink takes flight.
+Draw a postcard for someone on a small pen device. A pixel bluebird carries it to the big screen, where it draws itself again, stroke by stroke: fills pour, stamps pop. Then the ink takes flight.
 
 **Live page:** https://devinhenriquez.github.io/devin/bluebird-post/
 (Add `#present` to the address for presentation mode.)
@@ -23,20 +23,20 @@ Write a letter by hand on a small pen device. A pixel bluebird carries it to the
 ## On the device
 
 1. **Who are you?** Tap your name, or I'M NEW and type it.
-2. **Your mailbox:** letters to you, NEW ones marked. Tap one and it writes itself. WRITE BACK answers it.
-3. **Write:** pen, thick pen, eraser, undo on the left; SEND, HOME, CLEAR on the right.
-4. **Send to…** EVERYONE (opens on the big screen) or one person (sealed into their mailbox).
+2. **Your mailbox:** postcards to you, NEW ones marked. Tap one and it draws itself. DRAW BACK answers it.
+3. **Draw for…** EVERYONE (opens on the big screen) or one person (sealed into their mailbox).
+4. **Draw:** pen, fill bucket, eraser, stamps and undo on the left; brush sizes and 8 ink pots (or the stamps) under the card; SEND, HOME, CLEAR on the right.
 5. **NOT YOU?** hands the device to the next person.
 
-Hold the screen while pressing reset to recalibrate the touch, or to erase all names and letters.
+Hold the screen while pressing reset to recalibrate the touch, or to erase all names and postcards.
 
 ## On the Mac
 
 Click **PRESENTATION MODE**, then **CONNECT DEVICE**, pick the port, then **FULL SCREEN**.
 
-Keys: **D** delivers the last saved letter (backup if the hardware acts up) · **R** replay · **T** how-to · **F** full screen · **W** write from the Mac · **P** let private letters open on the big screen.
+Keys: **D** delivers the last saved postcard (backup if the hardware acts up) · **R** replay · **T** how-to · **F** full screen · **W** draw from the Mac · **P** let private postcards open on the big screen.
 
-**First test:** upload the device sketch, close the Arduino Serial Monitor, open the page in Chrome, CONNECT DEVICE, pick the board's port, then write and send to EVERYONE.
+**First test:** upload the device sketch, close the Arduino Serial Monitor, open the page in Chrome, CONNECT DEVICE, pick the board's port, tap DRAW, choose EVERYONE, draw and press SEND.
 
 **Wireless:** upload the receiver to the plain ESP32, plug it into the Mac, connect the page to *its* port, and power the screen board from a power bank.
 

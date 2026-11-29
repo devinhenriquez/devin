@@ -4,12 +4,12 @@
 
   The flow, all on this device:
     1. WHO ARE YOU?   tap your name, or I'M NEW to type it on the keyboard
-    2. YOUR MAILBOX   letters addressed to you; tap one and it writes itself stroke by stroke
-    3. WRITE          a letter (draw or write) with the stylus
-    4. SEND TO...     EVERYONE (opens on the big screen) or one person (goes into their mailbox)
-  Letters to a person are kept on this device until they sign in and read them.
-  Every letter also goes to the Mac (USB cable and wirelessly) so the big screen can show it.
-  Letters written on the Mac arrive here too and land in the right person's mailbox.
+    2. YOUR MAILBOX   postcards addressed to you; tap one and it draws itself stroke by stroke
+    3. DRAW FOR...    pick who it's for: EVERYONE (opens on the big screen) or one person
+    4. DRAW           a postcard: pen, fill, eraser, stamps, 4 sizes, 8 ink pots; then SEND
+  Postcards to a person are kept on this device until they sign in and look at them.
+  Every postcard also goes to the Mac (USB cable and wirelessly) so the big screen can show it.
+  Postcards drawn on the Mac arrive here too and land in the right person's mailbox.
 
   Setup in the Arduino IDE
     1. Boards Manager: "esp32" by Espressif. Board: "ESP32 Dev Module".
@@ -71,21 +71,22 @@ Preferences prefs;
 uint16_t SKY, DEEP, INK, PAPER, LINEC, SCREEN, BEAK, WING;
 
 // ---------- layout ----------
-const int PX = 52, PY = 8, PW = 376, PH = 304;   // the paper on the writing screen
-const int TAB_H = 20, RULE = 24;
+const int PX = 52, PY = 8, PW = 376, PH = 262;   // the postcard on the drawing screen
+const int TAB_H = 20, TOPY = TAB_H + 2;          // nothing is painted under the name tab row
+const int STRIP_Y = 278;                          // sizes, ink pots or stamps, under the card
 struct Box { int x, y, w, h; bool hit(int px, int py) const { return px >= x && px < x + w && py >= y && py < y + h; } };
-const Box bPen{6, 20, 36, 36}, bThick{6, 94, 36, 36}, bErase{6, 168, 36, 36}, bUndo{6, 242, 36, 36};
+const Box bPen{6, 10, 36, 36}, bFill{6, 71, 36, 36}, bErase{6, 132, 36, 36}, bStamp{6, 193, 36, 36}, bUndo{6, 254, 36, 36};
 const Box bSend{434, 10, 40, 136}, bHome{434, 156, 40, 70}, bClear{434, 244, 40, 66};
 
 // ---------- the letter being written ----------
-enum Tool : uint8_t { PEN, THICK, ERASE };
-const uint8_t SIZES[] = {3, 6, 14};
-const char TOOLCH[] = {'p', 't', 'e'};
+enum Tool : uint8_t { PEN, FILL, ERASE, STAMP };
+const char TOOLCH[] = {'p', 'f', 'e', 's'};
+const uint8_t PEN_SIZES[] = {2, 4, 7, 12}, ERASE_SIZES[] = {6, 10, 16, 24};
 struct Pt { int16_t x, y; uint32_t t; };
-struct Stroke { uint8_t tool, size; uint16_t start, count; };
+struct Stroke { uint8_t tool, size; uint16_t start, count; uint8_t color; };   // a stamp keeps its shape number in size
 std::vector<Pt> pts; std::vector<Stroke> strokes;
 const size_t MAX_PTS = 4000;
-Tool tool = PEN;
+Tool tool = PEN; uint8_t sizeIdx = 1, inkIdx = 1, stampIdx = 0;
 uint32_t t0 = 0; bool drawing = false, wasTouch = false;
 
 // ---------- people and mail ----------
@@ -102,7 +103,17 @@ std::vector<MailInfo> mail;
 
 // ---------- pixel art ----------
 const char* ICON_PEN[8]   = {"......##", ".....###", "....###.", "...###..", "..###...", ".###....", "##......", "#......."};
-const char* ICON_THICK[8] = {"........", "..####..", ".######.", ".######.", ".######.", ".######.", "..####..", "........"};
+const char* ICON_FILL[8]  = {"..##....", ".#..#...", "#....#..", "#.....#.", ".#.....#", "..#...##", "...#.###", "....#.##"};
+const char* ICON_STAMP[8] = {".######.", "#......#", "#.#..#.#", "#..##..#", "#..##..#", "#.#..#.#", "#......#", ".######."};
+// stamps: heart, star, flower, bird; each pixel is 4x4 on the card, in the stamp's own ink
+const char* STAMPS[4][8] = {
+  {".##.##..", "#######.", "#######.", ".#####..", "..###...", "...#....", "........", "........"},
+  {"...#....", "...#....", "#######.", ".#####..", "..###...", ".##.##..", ".#...#..", "........"},
+  {".#.#.#..", ".#####..", ".#####..", "..###...", "...#....", ".#.#.#..", "..###...", "...#...."},
+  {"........", ".##.....", "####..##", ".#######", "..#####.", "...##...", "........", "........"}};
+const uint8_t STAMP_COLOR[4] = {4, 3, 7, 2};
+// an ink pot: '#' outline, 'o' ink
+const char* POT[10] = {"..####..", "...##...", "...##...", ".######.", "#oooooo#", "#oooooo#", "#oooooo#", "#oooooo#", "#oooooo#", "########"};
 const char* ICON_ERASE[8] = {"....###.", "...#####", "..#####.", ".#####..", "#.###...", "#..#....", ".##.....", "........"};
 const char* ICON_UNDO[8]  = {"..#.....", ".##.....", "#######.", ".##....#", "..#....#", ".......#", "..#####.", "........"};
 const char* ICON_SEND[8]  = {"...##...", "..####..", ".######.", "########", "...##...", "...##...", "...##...", "........"};
@@ -167,11 +178,36 @@ void toast(const char* msg) {
   text(msg, 240, 160, PAPER, &fonts::Font2, textdatum_t::middle_center);
 }
 
-// ---------- the writing screen ----------
+// ---------- the drawing screen ----------
+// ink: index 0 is the paper itself (painting with it erases), then navy, sky, yellow, red, green, brown, pink
+uint16_t PAL[8];
+const uint8_t POT_ORDER[8] = {1, 2, 3, 4, 5, 6, 7, 0};   // the ink pots, left to right
+Box sizeBox(int i)  { return Box{PX + i * 30, STRIP_Y + 2, 24, 30}; }
+Box potBox(int i)   { return Box{PX + 122 + i * 32, STRIP_Y, 30, 34}; }
+Box stampBox(int i) { return Box{PX + i * 50, STRIP_Y, 44, 34}; }
 void toolButton(const Box& b, const char* icon[8], bool pressed) {
   tft.fillRect(b.x, b.y, b.w, b.h, pressed ? SKY : PAPER);
   tft.drawRect(b.x, b.y, b.w, b.h, DEEP); tft.drawRect(b.x + 1, b.y + 1, b.w - 2, b.h - 2, DEEP);
-  drawIcon(icon, b.x + (b.w - 24) / 2, b.y + (b.h - 24) / 2, 3, DEEP);
+  drawIcon(icon, b.x + (b.w - 24) / 2, b.y + (b.h - 24) / 2, 3, pressed ? PAPER : DEEP);
+}
+void frameBox(const Box& b) { tft.fillRect(b.x, b.y, b.w, b.h, PAPER); tft.drawRect(b.x, b.y, b.w, b.h, DEEP); tft.drawRect(b.x + 1, b.y + 1, b.w - 2, b.h - 2, DEEP); }
+void drawPot(int x, int y, uint16_t ink) {
+  for (int r = 0; r < 10; r++) for (int c = 0; c < 8; c++) { char ch = POT[r][c]; if (ch != '.') tft.fillRect(x + c * 3, y + r * 3, 3, 3, ch == '#' ? DEEP : ink); }
+}
+void drawStrip() {
+  tft.fillRect(PX - 2, STRIP_Y - 2, PW + 4, 40, SCREEN);
+  if (tool == STAMP) {
+    for (int i = 0; i < 4; i++) { Box b = stampBox(i); if (i == stampIdx) frameBox(b); drawIcon(STAMPS[i], b.x + 10, b.y + 5, 3, PAL[STAMP_COLOR[i]]); }
+    text("tap the card to stamp", PX + 210, STRIP_Y + 17, DEEP, &fonts::Font2, textdatum_t::middle_left);
+    return;
+  }
+  for (int i = 0; i < 4; i++) {
+    Box b = sizeBox(i); bool on = i == sizeIdx;
+    tft.fillRect(b.x, b.y, b.w, b.h, on ? SKY : PAPER); tft.drawRect(b.x, b.y, b.w, b.h, DEEP); tft.drawRect(b.x + 1, b.y + 1, b.w - 2, b.h - 2, DEEP);
+    int d = std::min(14, (int)PEN_SIZES[i] + 1); tft.fillRect(b.x + (b.w - d) / 2, b.y + (b.h - d) / 2, d, d, on ? PAPER : INK);
+  }
+  tft.fillRect(PX + 116, STRIP_Y + 4, 2, 28, LINEC);
+  for (int i = 0; i < 8; i++) { Box b = potBox(i); if (POT_ORDER[i] == inkIdx && tool != ERASE) frameBox(b); drawPot(b.x + 3, b.y + 2, PAL[POT_ORDER[i]]); }
 }
 bool hasInk() { for (auto& s : strokes) if (s.tool != ERASE) return true; return false; }
 void drawSend() {
@@ -182,68 +218,86 @@ void drawSend() {
   text("SEND", bSend.x + bSend.w / 2, bSend.y + 80, PAPER, &fonts::Font0, textdatum_t::middle_center);
 }
 void drawTools() {
-  toolButton(bPen, ICON_PEN, tool == PEN); toolButton(bThick, ICON_THICK, tool == THICK);
-  toolButton(bErase, ICON_ERASE, tool == ERASE); toolButton(bUndo, ICON_UNDO, false);
-  toolButton(bHome, ICON_HOME, false); toolButton(bClear, ICON_CLEAR, false); drawSend();
+  toolButton(bPen, ICON_PEN, tool == PEN); toolButton(bFill, ICON_FILL, tool == FILL); toolButton(bErase, ICON_ERASE, tool == ERASE);
+  toolButton(bStamp, ICON_STAMP, tool == STAMP); toolButton(bUndo, ICON_UNDO, false);
+  toolButton(bHome, ICON_HOME, false); toolButton(bClear, ICON_CLEAR, false); drawSend(); drawStrip();
 }
-void drawTabFor(const char* who) {
-  char label[24]; snprintf(label, sizeof label, "%s*", who);
+void drawTabFor(const char* label) {
   tft.setFont(&fonts::Font2);
   int w = std::max(110, (int)tft.textWidth(label) + 20);
   tft.fillRect(PX, PY, w, TAB_H, SKY);
   tft.drawFastVLine(PX + w, PY, TAB_H + 1, DEEP); tft.drawFastVLine(PX + w + 1, PY, TAB_H + 2, DEEP);
   tft.drawFastHLine(PX, PY + TAB_H, w + 2, DEEP); tft.drawFastHLine(PX, PY + TAB_H + 1, w + 2, DEEP);
   text(label, PX + 8, PY + TAB_H / 2 + 1, PAPER, &fonts::Font2, textdatum_t::middle_left);
-  if (presetTo.size() && screen == WRITE) {   // writing back: show who it is for
-    char to[28]; snprintf(to, sizeof to, "to %s*", presetTo.c_str());
-    text(to, PX + PW - 8, PY + TAB_H / 2 + 1, DEEP, &fonts::Font2, textdatum_t::middle_right);
-  }
 }
-void drawTab() { drawTabFor(me.c_str()); }
-void drawRules(int x0, int y0, int x1, int y1) {
-  for (int ly = TAB_H + RULE; ly < PH - 4; ly += RULE) {
-    if (ly + 1 < y0 || ly > y1) continue;
-    int a = std::max(x0, 8), b = std::min(x1, PW - 9); if (a <= b) tft.fillRect(PX + a, PY + ly, b - a + 1, 2, LINEC);
-  }
-}
-void blankPaper() {
+void drawTab() { char l[28]; if (presetTo == "*") snprintf(l, sizeof l, "To everyone"); else snprintf(l, sizeof l, "To %s*", presetTo.c_str()); drawTabFor(l); }
+
+// The card is kept in memory too, 4 bits per pixel (about 49 KB), so the fill bucket knows what's where.
+std::vector<uint8_t> cbuf(PW * PH / 2);
+inline uint8_t cget(int x, int y) { int i = y * PW + x; uint8_t b = cbuf[i >> 1]; return (i & 1) ? (b >> 4) : (b & 15); }
+inline void cset(int x, int y, uint8_t c) { int i = y * PW + x; uint8_t& b = cbuf[i >> 1]; b = (i & 1) ? (uint8_t)((b & 0x0F) | (c << 4)) : (uint8_t)((b & 0xF0) | c); }
+void blankCard() {
+  std::fill(cbuf.begin(), cbuf.end(), 0);
   tft.fillRect(PX, PY, PW, PH, PAPER);
   tft.drawRect(PX - 2, PY - 2, PW + 4, PH + 4, DEEP); tft.drawRect(PX - 1, PY - 1, PW + 2, PH + 2, DEEP);
-  drawRules(0, 0, PW, PH);
 }
-
-// ---------- ink ----------
-void stampAt(int x, int y, int s, bool erase, const char* tabName) {
-  int h = s / 2, x0 = std::max(2, x - h), y0 = std::max(2, y - h), x1 = std::min(PW - 3, x - h + s - 1), y1 = std::min(PH - 3, y - h + s - 1);
+void paintRect(int x0, int y0, int x1, int y1, uint8_t c) {
+  x0 = std::max(x0, 0); y0 = std::max(y0, TOPY); x1 = std::min(x1, PW - 1); y1 = std::min(y1, PH - 1);
   if (x0 > x1 || y0 > y1) return;
-  if (!erase) { tft.fillRect(PX + x0, PY + y0, x1 - x0 + 1, y1 - y0 + 1, INK); return; }
-  tft.fillRect(PX + x0, PY + y0, x1 - x0 + 1, y1 - y0 + 1, PAPER);
-  drawRules(x0, y0, x1, y1);
-  if (y0 <= TAB_H + 2) drawTabFor(tabName);
+  for (int y = y0; y <= y1; y++) for (int x = x0; x <= x1; x++) cset(x, y, c);
+  tft.fillRect(PX + x0, PY + y0, x1 - x0 + 1, y1 - y0 + 1, PAL[c]);
 }
-void segmentTo(const Pt& a, const Pt& b, int s, bool erase, const char* tabName) {
+void inkDot(int x, int y, int s, uint8_t c) { int h = s / 2; paintRect(x - h, y - h, x - h + s - 1, y - h + s - 1, c); }
+void inkLine(const Pt& a, const Pt& b, int s, uint8_t c) {
   int dx = b.x - a.x, dy = b.y - a.y, n = std::max(1, std::max(abs(dx), abs(dy)));
-  for (int i = 1; i <= n; i++) stampAt(a.x + dx * i / n, a.y + dy * i / n, s, erase, tabName);
+  for (int i = 1; i <= n; i++) inkDot(a.x + dx * i / n, a.y + dy * i / n, s, c);
 }
-void redrawInk() {
-  for (auto& s : strokes) {
-    stampAt(pts[s.start].x, pts[s.start].y, s.size, s.tool == ERASE, me.c_str());
-    for (int i = 1; i < s.count; i++) segmentTo(pts[s.start + i - 1], pts[s.start + i], s.size, s.tool == ERASE, me.c_str());
+void stampShape(int x, int y, int k, uint8_t c) {
+  for (int r = 0; r < 8; r++) for (int q = 0; q < 8; q++) if (STAMPS[k][r][q] == '#') { int px = x - 16 + q * 4, py = y - 16 + r * 4; paintRect(px, py, px + 3, py + 3, c); }
+}
+// fills everything touching (x, y) that has the same color; when animated it sweeps in so you can see it pour
+void floodFill(int x, int y, uint8_t c, bool animate) {
+  if (x < 0 || x >= PW || y < TOPY || y >= PH) return;
+  uint8_t target = cget(x, y); if (target == c) return;
+  std::vector<uint32_t> stack; stack.reserve(512); stack.push_back((uint32_t)y << 16 | (uint32_t)x);
+  int spans = 0; tft.startWrite();
+  while (!stack.empty()) {
+    uint32_t v = stack.back(); stack.pop_back(); int sx = v & 0xFFFF, sy = v >> 16;
+    if (cget(sx, sy) != target) continue;
+    int l = sx, r = sx;
+    while (l > 0 && cget(l - 1, sy) == target) l--;
+    while (r < PW - 1 && cget(r + 1, sy) == target) r++;
+    for (int i = l; i <= r; i++) cset(i, sy, c);
+    tft.drawFastHLine(PX + l, PY + sy, r - l + 1, PAL[c]);
+    for (int ny = sy - 1; ny <= sy + 1; ny += 2) {
+      if (ny < TOPY || ny >= PH) continue;
+      for (int i = l; i <= r; i++) if (cget(i, ny) == target && (i == l || cget(i - 1, ny) != target)) stack.push_back((uint32_t)ny << 16 | (uint32_t)i);
+    }
+    if (animate && ++spans % 10 == 0) { tft.endWrite(); delay(1); tft.startWrite(); }
   }
+  tft.endWrite();
 }
-// a little prompt on the blank paper, so nobody stares at an empty page
-const char* PROMPTS[] = {"Draw what you see now", "Draw someone a gift", "Draw your favorite food", "Draw today's weather",
-                         "Draw a tiny monster", "Draw your dream trip", "Draw the person nearby", "Draw a bird"};
+uint8_t inkOf(const Stroke& s) { return s.tool == ERASE ? 0 : s.color; }
+void applyStroke(const std::vector<Pt>& P, const Stroke& s, bool animate) {
+  const Pt& a = P[s.start];
+  if (s.tool == FILL) { floodFill(a.x, a.y, s.color, animate); return; }
+  if (s.tool == STAMP) { stampShape(a.x, a.y, s.size % 4, s.color); return; }
+  inkDot(a.x, a.y, s.size, inkOf(s));
+  for (int i = 1; i < s.count; i++) inkLine(P[s.start + i - 1], P[s.start + i], s.size, inkOf(s));
+}
+void redrawInk() { for (auto& s : strokes) applyStroke(pts, s, false); }
+void drawPrompt() {   // on the blank card: who it's for
+  char who[24]; if (presetTo == "*") snprintf(who, sizeof who, "everyone"); else snprintf(who, sizeof who, "%s*", presetTo.c_str());
+  text("Draw something for", PX + PW / 2, PY + 126, SKY, &fonts::Font4, textdatum_t::middle_center);
+  text(who, PX + PW / 2, PY + 158, SKY, &fonts::Font4, textdatum_t::middle_center);
+}
 void drawWriting() {
-  tft.fillScreen(SCREEN); drawTools(); blankPaper(); drawTab();
-  if (strokes.empty()) {
-    text(PROMPTS[random(sizeof PROMPTS / sizeof PROMPTS[0])], PX + PW / 2, PY + 140, SKY, &fonts::Font4, textdatum_t::middle_center);
-    text("or write anything", PX + PW / 2, PY + 172, SKY, &fonts::Font2, textdatum_t::middle_center);
-  }
-  redrawInk();
+  tft.fillScreen(SCREEN); drawTools(); blankCard(); drawTab();
+  if (strokes.empty()) drawPrompt(); else redrawInk();
 }
 
-// ---------- letters as text: {"from":"A","to":"B","s":[["p",3,[x,y,t,...]],...]} ----------
+// ---------- postcards as text: {"from":"A","to":"B","s":[["p",4,[x,y,t,...],1],["f",0,[x,y,t],3],["s",2,[x,y,t],7],...]} ----------
+// each stroke: tool (p pen, e eraser, f fill, s stamp), size (the stamp's shape for s), points, ink (0 paper .. 7 pink)
 std::string letterJson(const std::string& from, const std::string& to) {
   std::string j; j.reserve(pts.size() * 16 + 80);
   j += "{\"from\":\""; j += from; j += "\",\"to\":\""; j += to; j += "\",\"s\":[";
@@ -251,7 +305,7 @@ std::string letterJson(const std::string& from, const std::string& to) {
     auto& s = strokes[i]; char tmp[40];
     snprintf(tmp, sizeof tmp, "%s[\"%c\",%d,[", i ? "," : "", TOOLCH[s.tool], s.size); j += tmp;
     for (int k = 0; k < s.count; k++) { auto& p = pts[s.start + k]; snprintf(tmp, sizeof tmp, "%s%d,%d,%lu", k ? "," : "", p.x, p.y, (unsigned long)p.t); j += tmp; }
-    j += "]]";
+    snprintf(tmp, sizeof tmp, "],%d]", s.color); j += tmp;
   }
   j += "]}";
   return j;
@@ -273,7 +327,11 @@ bool parseLetter(const std::string& j, Letter& L) {
     int size = atoi(j.c_str() + c1 + 1);
     size_t lb = j.find('[', c1); if (lb == std::string::npos) break;
     size_t rb = j.find(']', lb); if (rb == std::string::npos) break;
-    Stroke st{(uint8_t)(tc == 'e' ? ERASE : tc == 't' ? THICK : PEN), (uint8_t)std::max(1, std::min(size, 20)), (uint16_t)L.pts.size(), 0};
+    Tool tl = tc == 'e' ? ERASE : tc == 'f' ? FILL : tc == 's' ? STAMP : PEN;   // 't' (old thick pen) is a pen
+    int color = tl == ERASE ? 0 : 1;                                             // old letters had no ink: navy
+    size_t after = rb + 1; while (after < j.size() && j[after] == ' ') after++;
+    if (after < j.size() && j[after] == ',') color = atoi(j.c_str() + after + 1);
+    Stroke st{(uint8_t)tl, (uint8_t)(tl == STAMP ? std::max(0, std::min(size, 3)) : std::max(1, std::min(size, 30))), (uint16_t)L.pts.size(), 0, (uint8_t)std::max(0, std::min(color, 7))};
     const char* p = j.c_str() + lb + 1; const char* end = j.c_str() + rb; long v[3]; int k = 0;
     while (p < end) { char* e; long n = strtol(p, &e, 10); if (e == p) { p++; continue; } v[k++] = n; p = e;
       if (k == 3) { if (L.pts.size() < MAX_PTS) { L.pts.push_back({(int16_t)v[0], (int16_t)v[1], (uint32_t)v[2]}); st.count++; } k = 0; } }
@@ -416,8 +474,8 @@ void showHome() {
   screen = HOME; btns.clear();
   char h[40]; snprintf(h, sizeof h, "Hi, %s*", me.c_str()); heading(h);
   std::vector<MailInfo> mine = mailFor(me);
-  char sub[48]; if (mine.empty()) snprintf(sub, sizeof sub, "No letters yet. Draw or write one!");
-  else snprintf(sub, sizeof sub, "You have %d letter%s.", (int)mine.size(), mine.size() > 1 ? "s" : "");
+  char sub[48]; if (mine.empty()) snprintf(sub, sizeof sub, "No postcards yet. Draw someone one!");
+  else snprintf(sub, sizeof sub, "You have %d postcard%s.", (int)mine.size(), mine.size() > 1 ? "s" : "");
   text(sub, 240, 42, DEEP, &fonts::Font2, textdatum_t::top_center);
   const int per = 4; int pages = std::max(1, (int)((mine.size() + per - 1) / per)); page %= pages;
   for (int i = 0; i < per; i++) {
@@ -427,12 +485,12 @@ void showHome() {
     if (!mine[k].read) { tft.fillRect(b.x + b.w - 50, b.y + 12, 40, 20, BEAK); text("NEW", b.x + b.w - 30, b.y + 23, PAPER, &fonts::Font0, textdatum_t::middle_center); }
   }
   drawSprite(birdUp, 376, 72, 2);
-  addBtn({336, 124, 128, 72}, "WRITE", true, B_WRITE);
+  addBtn({336, 124, 128, 72}, "DRAW", true, B_WRITE);
   addBtn({336, 206, 128, 42}, "NOT YOU?", false, B_NOTYOU);
   if (pages > 1) addBtn({336, 258, 128, 42}, "MORE", false, B_MORE);
 }
 void showPick() {
-  screen = TOPICK; btns.clear(); heading("Send to...");
+  screen = TOPICK; btns.clear(); heading("Draw for...");
   addBtn({20, 44, 440, 40}, "EVERYONE  (the big screen)", true, B_EVERYONE);
   std::vector<int> others; for (int i = 0; i < (int)names.size(); i++) if (!same(names[i], me)) others.push_back(i);
   const int per = 9; int pages = std::max(1, (int)((others.size() + per - 1) / per)); page %= pages;
@@ -442,7 +500,7 @@ void showPick() {
     char l[20]; snprintf(l, sizeof l, "%s*", names[others[k]].c_str());
     addBtn({20 + (i % 3) * 150, 96 + (i / 3) * 54, 136, 44}, l, false, B_NAME + others[k]);
   }
-  addBtn({20, 268, 180, 40}, "BACK TO MY LETTER", false, B_BACK);
+  addBtn({20, 268, 180, 40}, "BACK", false, B_BACK);
   if (pages > 1) addBtn({320, 268, 140, 40}, "MORE NAMES", false, B_MORE);
 }
 void startWriting(const std::string& to) {
@@ -507,10 +565,11 @@ void showRead(int num) {
   std::string j(f.size(), '\0'); f.read((uint8_t*)&j[0], j.size()); f.close();
   if (!parseLetter(j, reading)) { showHome(); return; }
   screen = READ; btns.clear();
-  tft.fillScreen(SCREEN); blankPaper(); drawTabFor(reading.from.c_str());
-  // the envelope lands, then the letter writes itself with its own timing
+  char tab[28]; snprintf(tab, sizeof tab, "From %s*", reading.from.c_str());
+  tft.fillScreen(SCREEN); blankCard(); drawTabFor(tab);
+  // the envelope lands, then the postcard draws itself with its own timing
   drawSprite(env, PX + PW / 2 - 21, PY + PH / 2 - 18, 3); delay(500);
-  blankPaper(); drawTabFor(reading.from.c_str());
+  blankCard(); drawTabFor(tab);
   uint32_t clock = 0, prevEnd = 0; bool first = true;
   std::vector<uint32_t> start(reading.strokes.size());
   for (size_t i = 0; i < reading.strokes.size(); i++) {
@@ -522,16 +581,17 @@ void showRead(int num) {
   for (size_t i = 0; i < reading.strokes.size(); i++) {
     Stroke& s = reading.strokes[i]; uint32_t base = reading.pts[s.start].t;
     while (millis() - t0r < start[i]) delay(2);
-    stampAt(reading.pts[s.start].x, reading.pts[s.start].y, s.size, s.tool == ERASE, reading.from.c_str());
+    if (s.tool == FILL || s.tool == STAMP) { applyStroke(reading.pts, s, true); continue; }
+    inkDot(reading.pts[s.start].x, reading.pts[s.start].y, s.size, inkOf(s));
     for (int k = 1; k < s.count; k++) {
       const Pt& p = reading.pts[s.start + k];
       while (millis() - t0r < start[i] + (p.t - base)) delay(1);
-      segmentTo(reading.pts[s.start + k - 1], p, s.size, s.tool == ERASE, reading.from.c_str());
+      inkLine(reading.pts[s.start + k - 1], p, s.size, inkOf(s));
     }
   }
   if (!wasRead) { LittleFS.rename(mailPath(num, false).c_str(), mailPath(num, true).c_str()); for (auto& m : mail) if (m.num == num) m.read = true; }
-  addBtn({PX + 40, PY + PH - 46, 150, 36}, "WRITE BACK", true, B_WRITEBACK);
-  addBtn({PX + PW - 160, PY + PH - 46, 120, 36}, "DONE", false, B_DONE);
+  addBtn({PX + 30, STRIP_Y, 170, 34}, "DRAW BACK", true, B_WRITEBACK);
+  addBtn({PX + PW - 150, STRIP_Y, 120, 34}, "DONE", false, B_DONE);
 }
 
 // ---------- letters arriving from the Mac ----------
@@ -539,8 +599,8 @@ void mailArrived(const std::string& json) {
   storeLetter(json);
   std::string to = field(json, "to"), from = field(json, "from");
   if (me.empty() || !same(to, me)) return;
-  if (screen == HOME) { toast("A NEW LETTER FOR YOU!"); delay(1200); showHome(); }
-  else if (screen == WRITE && !drawing) { char m[40]; snprintf(m, sizeof m, "NEW LETTER FROM %s*", from.c_str()); toast(m); delay(1300); drawWriting(); }
+  if (screen == HOME) { toast("A NEW POSTCARD FOR YOU!"); delay(1200); showHome(); }
+  else if (screen == WRITE && !drawing) { char m[40]; snprintf(m, sizeof m, "NEW POSTCARD FROM %s*", from.c_str()); toast(m); delay(1300); drawWriting(); }
 }
 std::string serialLine;
 void pollSerial() {
@@ -595,6 +655,8 @@ void setup() {
   SKY = tft.color565(0x2F, 0x86, 0xEB); DEEP = tft.color565(0x17, 0x49, 0xA8); INK = tft.color565(0x14, 0x35, 0x7F);
   PAPER = tft.color565(0xFF, 0xFF, 0xFF); LINEC = tft.color565(0xC9, 0xDE, 0xF8); SCREEN = tft.color565(0xDC, 0xEB, 0xFC);
   BEAK = tft.color565(0xFF, 0xC2, 0x1A); WING = tft.color565(0x22, 0x70, 0xD6);
+  PAL[0] = PAPER; PAL[1] = INK; PAL[2] = SKY; PAL[3] = BEAK; PAL[4] = tft.color565(0xE8, 0x45, 0x3C);
+  PAL[5] = tft.color565(0x3D, 0xAA, 0x5C); PAL[6] = tft.color565(0x8A, 0x5A, 0x33); PAL[7] = tft.color565(0xF0, 0x8B, 0xB4);
   makeBird(birdUp, true); makeBird(birdDown, false); makeEnvelope();
   int x, y; bool held = tft.getTouch(&x, &y);
   calibrate(held);
@@ -625,15 +687,15 @@ void handleButton(int id) {
       signIn(n);
     }
   } else if (screen == HOME) {
-    if (id == B_WRITE) startWriting("");
+    if (id == B_WRITE) { page = 0; showPick(); }
     else if (id == B_NOTYOU) { me.clear(); page = 0; showWho(); }
     else if (id == B_MORE) { page++; showHome(); }
     else if (id >= B_LETTER) showRead(id - B_LETTER);
   } else if (screen == TOPICK) {
-    if (id == B_EVERYONE) sendTo("*");
-    else if (id == B_BACK) { screen = WRITE; btns.clear(); drawWriting(); }
+    if (id == B_EVERYONE) startWriting("*");
+    else if (id == B_BACK) { page = 0; showHome(); }
     else if (id == B_MORE) { page++; showPick(); }
-    else if (id >= B_NAME && id < B_LETTER) sendTo(names[id - B_NAME]);
+    else if (id >= B_NAME && id < B_LETTER) startWriting(names[id - B_NAME]);
   } else if (screen == READ) {
     if (id == B_WRITEBACK) startWriting(reading.from);
     else if (id == B_DONE) { page = 0; showHome(); }
@@ -642,11 +704,15 @@ void handleButton(int id) {
 
 // starts a new stroke at a screen position on the paper
 void startStroke(int x, int y) {
-  if (strokes.empty()) { blankPaper(); drawTab(); }
+  if (strokes.empty()) { blankCard(); drawTab(); }   // clears the prompt
   if (t0 == 0) t0 = millis();
   Pt p{(int16_t)(x - PX), (int16_t)(y - PY), (uint32_t)(millis() - t0)};
-  strokes.push_back(Stroke{(uint8_t)tool, SIZES[tool], (uint16_t)pts.size(), 1}); pts.push_back(p);
-  stampAt(p.x, p.y, SIZES[tool], tool == ERASE, me.c_str()); drawing = true;
+  uint8_t size = tool == ERASE ? ERASE_SIZES[sizeIdx] : tool == STAMP ? stampIdx : tool == FILL ? 0 : PEN_SIZES[sizeIdx];
+  uint8_t color = tool == ERASE ? 0 : tool == STAMP ? STAMP_COLOR[stampIdx] : inkIdx;
+  strokes.push_back(Stroke{(uint8_t)tool, size, (uint16_t)pts.size(), 1, color}); pts.push_back(p);
+  applyStroke(pts, strokes.back(), true);
+  drawing = tool == PEN || tool == ERASE;            // a fill or a stamp is a single tap
+  if (!drawing) drawSend();
 }
 
 void loop() {
@@ -675,12 +741,20 @@ void loop() {
     if (fresh) {
       if (inPaper && pts.size() < MAX_PTS) { arming = true; settle = PEN_SETTLE; sx = x; sy = y; }
       else if (bPen.hit(x, y))   { tool = PEN;   drawTools(); }
-      else if (bThick.hit(x, y)) { tool = THICK; drawTools(); }
+      else if (bFill.hit(x, y))  { tool = FILL;  drawTools(); }
       else if (bErase.hit(x, y)) { tool = ERASE; drawTools(); }
-      else if (bUndo.hit(x, y) && !strokes.empty()) { pts.resize(strokes.back().start); strokes.pop_back(); blankPaper(); drawTab(); redrawInk(); drawSend(); }
+      else if (bStamp.hit(x, y)) { tool = STAMP; drawTools(); }
+      else if (bUndo.hit(x, y) && !strokes.empty()) { pts.resize(strokes.back().start); strokes.pop_back(); blankCard(); drawTab(); if (strokes.empty()) drawPrompt(); else redrawInk(); drawSend(); }
       else if (bClear.hit(x, y)) { pts.clear(); strokes.clear(); t0 = 0; drawWriting(); }
       else if (bHome.hit(x, y))  { page = 0; presetTo.clear(); showHome(); }
       else if (bSend.hit(x, y) && hasInk()) { if (presetTo.size()) sendTo(presetTo); else { page = 0; showPick(); } }
+      else if (y >= STRIP_Y - 2) {   // the strip under the card
+        if (tool == STAMP) { for (int i = 0; i < 4; i++) if (stampBox(i).hit(x, y)) { stampIdx = i; drawStrip(); } }
+        else {
+          for (int i = 0; i < 4; i++) if (sizeBox(i).hit(x, y)) { sizeIdx = i; drawStrip(); }
+          for (int i = 0; i < 8; i++) if (potBox(i).hit(x, y)) { inkIdx = POT_ORDER[i]; if (tool == ERASE) tool = PEN; drawTools(); }
+        }
+      }
     } else if (arming) {
       sx = (sx + x) / 2; sy = (sy + y) / 2;
       if (--settle <= 0) { arming = false; startStroke((int)sx, (int)sy); }
@@ -695,7 +769,7 @@ void loop() {
         Pt p{(int16_t)(px - PX), (int16_t)(py - PY), (uint32_t)(now - t0)};
         const Pt last = pts.back();
         if (abs(p.x - last.x) + abs(p.y - last.y) >= 2) {
-          segmentTo(last, p, strokes.back().size, strokes.back().tool == ERASE, me.c_str());
+          inkLine(last, p, strokes.back().size, inkOf(strokes.back()));
           pts.push_back(p); strokes.back().count++;
         }
       }
