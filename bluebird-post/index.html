@@ -33,14 +33,13 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--beak);outline-o
 #logo{cursor:pointer}
 
 /* ---------- title screen ---------- */
-#title{position:fixed;inset:0;z-index:50;background:var(--sky);display:flex;align-items:center;justify-content:center;
-  padding:calc(env(safe-area-inset-top,0px) + 24px) max(16px,env(safe-area-inset-right,0px)) calc(env(safe-area-inset-bottom,0px) + 24px) max(16px,env(safe-area-inset-left,0px));
+#title{position:fixed;inset:0;z-index:50;background:var(--sky);display:flex;align-items:flex-start;justify-content:center;
+  padding:calc(env(safe-area-inset-top,0px) + max(24px,9vh)) max(16px,env(safe-area-inset-right,0px)) calc(env(safe-area-inset-bottom,0px) + 24px) max(16px,env(safe-area-inset-left,0px));
   transition:opacity .5s, visibility .5s}
 #title.gone{opacity:0;visibility:hidden}
-#clouds{position:absolute;inset:0;width:100%;height:100%}
-.title-card{position:relative;display:flex;flex-direction:column;align-items:center;gap:18px;text-align:center;color:var(--paper);max-width:32rem}
-#titleBird{width:min(46vw,220px);height:auto;aspect-ratio:47/42}
-.wordmark{font-family:var(--display);font-weight:700;font-size:clamp(40px,11vw,84px);line-height:.95;margin:0;letter-spacing:.02em;
+#clouds{position:absolute;inset:0;width:100%;height:100%;image-rendering:pixelated}
+.title-card{position:relative;display:flex;flex-direction:column;align-items:center;gap:clamp(14px,3vh,26px);text-align:center;color:var(--paper);max-width:32rem}
+.wordmark{font-family:var(--display);font-weight:700;font-size:clamp(34px,8.4vw,92px);line-height:1;margin:0;letter-spacing:.02em;white-space:nowrap;text-transform:uppercase;
   text-shadow:4px 4px 0 var(--deep)}
 .tag{margin:0;font-size:18px}
 .namebox{display:flex;flex-direction:column;align-items:center;gap:8px;margin-top:6px}
@@ -289,12 +288,10 @@ body.present .envunder{width:16%;left:9%;top:58%}
 <div id="title">
   <canvas id="clouds"></canvas>
   <div class="title-card">
-    <canvas id="titleBird" width="47" height="42"></canvas>
-    <h2 class="wordmark">Bluebird<br>Post</h2>
+    <h2 class="wordmark">Bluebird Post</h2>
     <form class="namebox" id="startForm">
       <button class="big" type="submit">START</button>
     </form>
-    <p class="blink">PRESS START</p>
   </div>
 </div>
 
@@ -480,7 +477,7 @@ const ICONS = {
 function paintIcon(btn, ic){ const c = btn.querySelector('canvas'), x = c.getContext('2d'); x.clearRect(0, 0, 8, 8); x.drawImage(ic, 0, 0); }
 paintIcon($('tPen'), ICONS.pen); paintIcon($('tFill'), ICONS.fill); paintIcon($('tErase'), ICONS.erase); paintIcon($('tStamp'), ICONS.stamp);
 paintIcon($('tUndo'), ICONS.undo); paintIcon($('flipBtn'), ICONS.flip); paintIcon($('send'), ICONS.send); paintIcon($('clear'), ICONS.clear); paintIcon($('homeBtn'), ICONS.home);
-for (const id of ['titleBird', 'logo']){ const x = $(id).getContext('2d'); x.drawImage(BIG[0], 0, 0); }
+$('logo').getContext('2d').drawImage(BIG[0], 0, 0);
 
 /* ================= sound: tiny 8-bit chirps ================= */
 let ac = null, soundOn = true, scratch = null;
@@ -840,15 +837,144 @@ function drawSky(dt){
   sx.fillStyle = C.line; for (let x = 0; x < SW; x++){ const h = Math.round(SH * .1 + Math.sin(x / 18) * 2); sx.fillRect(x, SH - h, 1, 1); }
 }
 
-/* title screen clouds */
-const clouds = $('clouds'), cx2 = clouds.getContext('2d'); let CW = 300, CH = 200;
-function sizeClouds(){ CW = Math.max(100, Math.round(innerWidth / 4)); CH = Math.max(100, Math.round(innerHeight / 4)); clouds.width = CW; clouds.height = CH; }
-// clouds keep to the top and bottom bands so they never sit behind the title text
-const tClouds = Array.from({length: 8}, (_, i) => ({x: Math.random(), y: i % 2 ? .02 + Math.random() * .1 : .86 + Math.random() * .1, s: .5 + Math.random() * .6, v: .003 + Math.random() * .007}));
+/* ================= title screen: the bird on the cliff top, watching the mail blow in ================= */
+// the bird seen from behind (wings down perched, wings up for the odd flap); both sprites are mirror symmetric
+const BEHIND_ROWS = {"down":["...............................................","......................###......................",".....................#####.....................","....................#######....................","....................#######....................",".....................#####.....................",".....................#####.....................","..........#########.#######.#########..........",".......#################################.......","......###################################......","....#######################################....","....#######################################....","...#########################################...","..################..#######..################..","..############......#######......############..",".#########.##........#####........##.#########.",".#####.##............#####............##.#####.","##..#................##.##................#..##",".....................##.##.....................","....................###.###....................","....................###.###....................","....................###.###....................",".....................#...#....................."],"up":[".###.......................................###.","..######..............###..............######..","..#########..........#####..........#########..","...##########.......#######.......##########...","....###########.....#######.....###########....",".....############....#####....############.....",".......###########...#####...###########.......","........###############################........","...........#########################...........","............#######################............","...............#################...............","................###############................","....................#######....................","....................#######....................","....................#######....................",".....................#####.....................",".....................#####.....................",".....................##.##.....................",".....................##.##.....................","....................###.###....................","....................###.###....................","....................###.###....................",".....................#...#....................."]};
+const BEHIND = [silhouette(BEHIND_ROWS.down), silhouette(BEHIND_ROWS.up)];
+const ROCK = {base:'#8A7B6C', light:'#A6988A', dark:'#6E6155', crack:'#5A4F45', front:'#5E5248'};
+const HAZE = ['#2F86EB', '#3A8DEC', '#4896EE', '#57A0F0', '#69ABF2', '#7CB7F4', '#91C3F6'];
+const clouds = $('clouds'), cx2 = clouds.getContext('2d'); let CW = 300, CH = 200, tk = 1;
+const tBack = document.createElement('canvas'), tCliff = document.createElement('canvas');
+const hash = n => { n = Math.sin(n * 127.1) * 43758.5453; return n - Math.floor(n); };
+// layout, in title-canvas pixels (the canvas is a quarter of the screen, scaled up crisp)
+const T = {};
+function titleLayout(){
+  tk = CW >= 560 ? 2 : 1;
+  T.cx = Math.round(CW / 2); T.top = Math.round(CH * .72); T.hor = Math.round(CH * .63);
+  T.plat = 50 * tk;                                   // half width of the flat cliff top
+  T.sunX = Math.round(CW * .69); T.sunY = Math.round(CH * .61); T.sunR = Math.max(9, Math.round(CH * .075));
+  T.box = {x: T.cx - Math.min(44 * tk, T.cx - 10), w: 15 * tk, h: 11 * tk};   // the mailbox, left of the bird
+  T.box.y = T.top - 14 * tk - T.box.h;
+}
+// cliff height at column x: a flat top in the middle, stepping down toward both edges
+function cliffY(x){
+  const d = Math.abs(x - T.cx), stepW = Math.max(14, Math.round(CW * .1));
+  if (d <= T.plat) return T.top;
+  const n = Math.min(4, 1 + Math.floor((d - T.plat) / stepW));
+  const j = Math.floor(hash(Math.floor(x / 3) + n * 31) * 3) - 1;   // a little rough
+  return T.top + Math.round(n * CH * .032) + (n ? j : 0);
+}
+function paintTitleBack(){
+  tBack.width = CW; tBack.height = CH; const x = tBack.getContext('2d');
+  // sky gets paler in bands toward the horizon
+  for (let i = 0; i < HAZE.length; i++){
+    const y0 = i ? Math.round(T.hor * (.42 + i * .085)) : 0;
+    x.fillStyle = HAZE[i]; x.fillRect(0, y0, CW, CH - y0);
+  }
+  // a low sun, sinking into the sea of clouds
+  x.fillStyle = '#FFE58A'; x.beginPath(); x.arc(T.sunX, T.sunY, T.sunR + 3, 0, 7); x.fill();
+  x.fillStyle = '#FFD23F'; x.beginPath(); x.arc(T.sunX, T.sunY, T.sunR, 0, 7); x.fill();
+  x.fillStyle = '#FFF3C4'; x.beginPath(); x.arc(T.sunX - Math.round(T.sunR * .3), T.sunY - Math.round(T.sunR * .3), Math.max(2, Math.round(T.sunR * .35)), 0, 7); x.fill();
+  // sea of clouds at the horizon
+  x.fillStyle = C.cloudShade; x.fillRect(0, T.hor + 4, CW, CH);
+  for (let i = -1, n = Math.ceil(CW / 26) + 2; i < n; i++){
+    const s = .7 + hash(i + 3) * .7; cloud(x, i * 26 - 10 + hash(i) * 8, T.hor + 2 - hash(i + 9) * 4, s);
+  }
+  x.fillStyle = C.cloud; x.fillRect(0, T.hor + 8, CW, CH);
+}
+function paintTitleCliff(){
+  tCliff.width = CW; tCliff.height = CH; const x = tCliff.getContext('2d');
+  let prev = cliffY(0);
+  for (let i = 0; i < CW; i++){
+    const y = cliffY(i);
+    x.fillStyle = ROCK.base; x.fillRect(i, y, 1, CH - y);
+    x.fillStyle = ROCK.light; x.fillRect(i, y, 1, 2);                         // sunlit ledge
+    if (Math.abs(y - prev) > 2){ x.fillStyle = ROCK.dark; x.fillRect(i - (y > prev ? 0 : 1), Math.min(y, prev), 1, Math.abs(y - prev) + 4); }   // step face
+    // strata: broken darker lines
+    for (let r = y + 9; r < CH; r += 12) if (hash(Math.floor(i / 9) * 3.1 + r) > .45){ x.fillStyle = ROCK.dark; x.fillRect(i, r, 1, 1); }
+    prev = y;
+  }
+  // cracks
+  for (let c = 0; c < Math.round(CW / 40); c++){
+    let cx = Math.round(hash(c + 50) * CW), cy = cliffY(cx) + 3 + Math.round(hash(c + 70) * 6), len = 6 + Math.round(hash(c + 90) * 10);
+    x.fillStyle = ROCK.crack;
+    for (let k = 0; k < len && cy < CH; k++){ x.fillRect(cx, cy, 1, 1); cy++; if (hash(c * 13 + k) > .6) cx += hash(c * 7 + k) > .5 ? 1 : -1; }
+  }
+  // darker rocks along the front edge
+  const fy = CH - Math.max(6, Math.round(CH * .06));
+  x.fillStyle = ROCK.front; x.fillRect(0, fy + 4, CW, CH);
+  for (let i = -6; i < CW + 6; ){
+    const r = 4 + Math.round(hash(i + 400) * 6);
+    x.beginPath(); x.arc(i + r, fy + 4 + Math.round(hash(i + 500) * 3), r, 0, 7); x.fill();
+    i += r * 2 - 2;
+  }
+  x.fillStyle = ROCK.dark;
+  for (let i = 0; i < CW; i += 3) if (hash(i + 600) > .55) x.fillRect(i, fy + 2 + Math.round(hash(i + 700) * 3), 2, 1);
+}
+function sizeClouds(){
+  CW = Math.max(100, Math.round(innerWidth / 4)); CH = Math.max(100, Math.round(innerHeight / 4));
+  clouds.width = CW; clouds.height = CH; cx2.imageSmoothingEnabled = false;
+  titleLayout(); paintTitleBack(); paintTitleCliff();
+}
+// high clouds drift across the top half
+const tClouds = Array.from({length: 6}, (_, i) => ({x: i / 6 + Math.random() * .1, y: .5 + (i % 3) * .1 + Math.random() * .05, s: .5 + Math.random() * .6, v: .003 + Math.random() * .006}));
+// one letter at a time rides the wind from the sun to the mailbox
+const MAIL_T = 8.5, titleFx = {mail: 0, kind: 0, wig: -9, fly: 0};
+function postcardSprite(){
+  return sprite(16, 11, set => {
+    for (let y = 1; y < 10; y++) for (let x = 1; x < 15; x++) set(x, y, C.paper);
+    for (let y = 2; y < 5; y++) for (let x = 11; x < 14; x++) set(x, y, C.sky);
+    for (let x = 3; x < 9; x++){ set(x, 4, C.line); set(x, 6, C.line); set(x, 8, C.line); }
+  });
+}
+const POSTCARD = postcardSprite();
+function mailPos(p){
+  const sx = T.sunX - T.sunR * .4, sy = T.sunY - T.sunR * .6;
+  const ex = T.box.x + T.box.w / 2, ey = T.box.y + T.box.h * .6;
+  const qx = (sx + ex) / 2 + CW * .05, qy = Math.min(sy, ey) - CH * .3;
+  const u = 1 - p;
+  return [u * u * sx + 2 * u * p * qx + p * p * ex + Math.sin(p * 14) * 3 * (1 - p), u * u * sy + 2 * u * p * qy + p * p * ey];
+}
+function drawMailbox(x, t){
+  const b = T.box, k = tk;
+  x.fillStyle = C.ink; x.fillRect(b.x + Math.round(b.w / 2) - k, b.y + b.h, 2 * k, T.top - b.y - b.h);   // post
+  x.fillStyle = C.ink; x.fillRect(b.x - k, b.y + k, b.w + 2 * k, b.h);                                // outline
+  x.fillRect(b.x, b.y - k, b.w, b.h + k);
+  x.fillStyle = C.deep; x.fillRect(b.x, b.y + k, b.w, b.h - k); x.fillRect(b.x + k, b.y, b.w - 2 * k, k * 2);
+  x.fillStyle = C.wing; x.fillRect(b.x + k, b.y + k, b.w - 2 * k, k);                                  // shine
+  x.fillStyle = C.ink; x.fillRect(b.x + b.w - 3 * k, b.y + 3 * k, 2 * k, b.h - 4 * k);                // door edge
+  // the flag: up, and it shakes when a letter lands
+  const since = t - titleFx.wig, shake = since < .7 ? Math.round(Math.sin(since * 40) * 2 * (1 - since / .7)) * k : 0;
+  const fx = b.x - 2 * k, fy = b.y - 6 * k;
+  x.fillStyle = C.ink; x.fillRect(fx, fy, k, 9 * k);
+  x.fillStyle = C.beak; x.fillRect(fx - 5 * k + shake, fy, 5 * k, 3 * k);
+}
 function drawTitle(dt){
-  cx2.fillStyle = C.sky; cx2.fillRect(0, 0, CW, CH);
-  for (const c of tClouds){ c.x += c.v * dt * (reduce ? 0 : 1); if (c.x > 1.2) c.x = -.2; cloud(cx2, c.x * CW, c.y * CH, c.s); }
-  const tb = $('titleBird').getContext('2d'); tb.clearRect(0, 0, GW, GH); tb.drawImage(reduce ? BIG[0] : BIG[Math.floor(now() / 220) % 2], 0, 0);
+  const t = now() / 1000;
+  cx2.drawImage(tBack, 0, 0);
+  for (const c of tClouds){ c.x += c.v * dt * (reduce ? 0 : 1); if (c.x > 1.2) c.x = -.25; cloud(cx2, c.x * CW, c.y * T.hor, c.s * (tk > 1 ? 1.4 : 1)); }
+  cx2.drawImage(tCliff, 0, 0);
+  if (!reduce){
+    titleFx.mail += dt;
+    const p = titleFx.mail / MAIL_T;
+    if (p >= 1.25){ titleFx.mail = 0; titleFx.kind ^= 1; }
+    else if (p < 1){
+      const e = p < .5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2, [mx, my] = mailPos(e);
+      const img = titleFx.kind ? POSTCARD : ENV[0], sc = (.3 + .7 * e) * tk * (tk > 1 ? .8 : 1);
+      const w = Math.max(2, Math.round(img.width * sc)), h = Math.max(2, Math.round(img.height * sc));
+      cx2.drawImage(img, Math.round(mx - w / 2), Math.round(my - h / 2), w, h);
+    }
+    if (p >= 1 && titleFx.wig < t - MAIL_T * .2) titleFx.wig = t;
+  }
+  drawMailbox(cx2, t);
+  // the bird: flaps twice every few seconds, and flies off on START
+  const bw = 47 * tk, bh = 23 * tk;
+  let bx = T.cx - bw / 2, by = T.top - bh + tk, up = false;
+  if (titleFx.fly){
+    const f = t - titleFx.fly; up = Math.floor(f / .09) % 2 === 0;
+    by -= f * f * CH * 2.2 + f * CH * .3; bx += Math.sin(f * 9) * 2 * tk;
+  } else if (!reduce){ const c = t % 5.2; up = (c > 4.4 && c < 4.6) || (c > 4.8 && c < 5); if (up) by -= tk; }
+  cx2.drawImage(BEHIND[up ? 1 : 0], Math.round(bx), Math.round(by), bw, bh);
 }
 addEventListener('resize', () => { sizeScene(); sizeClouds(); });
 sizeScene(); sizeClouds();
@@ -1037,8 +1163,9 @@ function sampleLetter(){   // a first postcard, so the Mac has something to show
 /* ================= title screen ================= */
 $('startForm').addEventListener('submit', e => {
   e.preventDefault(); audio(); sfx.send();
-  $('title').classList.add('gone');
-  setTimeout(() => showTutorial(false, () => { deliver(sampleLetter()); showView('who'); }), 500);
+  titleFx.fly = now() / 1000;
+  setTimeout(() => $('title').classList.add('gone'), reduce ? 0 : 380);
+  setTimeout(() => showTutorial(false, () => { deliver(sampleLetter()); showView('who'); }), reduce ? 500 : 880);
 });
 
 /* ================= the real device: letters arrive over USB (Chrome on a Mac or PC) =================
@@ -1676,7 +1803,7 @@ applyMode();
 let last = now();
 (function loop(){
   const t = now(), dt = Math.min(.05, (t - last) / 1000); last = t;
-  if (!$('title').classList.contains('gone')) drawTitle(dt);
+  if (!$('title').classList.contains('gone') || now() / 1000 - titleFx.fly < .9) drawTitle(dt);
   drawSky(dt); drawIdleBird();
   requestAnimationFrame(loop);
 })();
