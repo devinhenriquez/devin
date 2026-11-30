@@ -81,6 +81,7 @@ const int TAB_H = 20, TOPY = TAB_H + 2;          // nothing is painted under the
 const int STRIP_Y = 276;                          // the color button and sizes, or the stamps, under the card
 struct Box { int x, y, w, h; bool hit(int px, int py) const { return px >= x && px < x + w && py >= y && py < y + h; } };
 struct Rc { int x, y, w, h; };   // a plain rectangle (for animation frames)
+typedef void (*StripPaint)(int x, int w);   // draws a new screen, but only the strip from x, w wide (for the page turn)
 // Big buttons, because a resistive screen is hard to aim on. The front has four tools; the back (the message) just pen and eraser.
 const Box bPen{4, 6, 44, 70}, bFill{4, 84, 44, 70}, bErase{4, 162, 44, 70}, bStamp{4, 240, 44, 70};
 const Box bPenB{4, 6, 44, 148}, bEraseB{4, 162, 44, 148};
@@ -417,11 +418,13 @@ void restoreCard() {
   char l[28]; sideLabel(l, sizeof l); drawTabFor(l);
   if (sideEmpty()) drawPrompt();
 }
+void paintWriteStrip(int x, int w);
 void drawWriting() {
   paletteOpen = false;
   tft.fillScreen(SCREEN); drawTools(); blankSide();
   if (sideEmpty()) drawPrompt(); else redrawInk();
 }
+void paintWriteStrip(int x, int w) { tft.setClipRect(x, 0, w, 320); drawWriting(); tft.clearClipRect(); }
 // the card turns over: it narrows to a sliver and opens up again
 void flipAnim() {
   for (int k = 1; k <= 5; k++) { int w = std::max(2, PW * (5 - k) / 5); tft.fillRect(PX - 2, PY - 2, PW + 4, PH + 4, SCREEN); tft.fillRect(PX + (PW - w) / 2, PY, w, PH, PAPER); delay(16); }
@@ -618,13 +621,48 @@ void livePen(int x, int y, bool tap) {
   liveSend(m);
 }
 
+// ---------- changing screens ----------
+// Into and out of the postcard, a page turns over from right to left: the new screen is drawn strip by strip
+// just behind the turning page, so you never see it being built. Every other change is a quick fade: the
+// backlight dims, the next screen is drawn in the dark, and it brightens again.
+bool screenDark = false;
+void dimOut() { if (screenDark) return; for (int i = 7; i > 0; i--) { tft.setBrightness(i * 32); delay(13); } tft.setBrightness(0); screenDark = true; }
+void dimIn()  { if (!screenDark) return; for (int i = 1; i < 10; i++) { tft.setBrightness(i * 26); delay(14); } tft.setBrightness(255); screenDark = false; }
+float easeInOut(float k);
+void pageTurn(StripPaint paint) {
+  if (screenDark) { paint(0, 480); dimIn(); return; }
+  const int FLAP = 40, CREASE = 3; const uint32_t DUR = 560;
+  uint32_t start = millis(); int prev = 480;
+  for (;;) {
+    float k = std::min(1.0f, (millis() - start) / (float)DUR);
+    int edge = (int)lroundf(480 * (1 - easeInOut(k)));
+    tft.startWrite();
+    int x1 = std::min(480, prev + CREASE);
+    if (x1 > edge) paint(edge, x1 - edge);                     // the new screen, up to where the crease was
+    if (edge > 0) {
+      // the back of the turning page: a paper flap, wider at the bottom where the corner lifts first
+      for (int y = 0; y < 320; y++) {
+        int fw = FLAP * (60 + 40 * y / 320) / 100, fx = std::max(0, edge - fw);
+        tft.drawFastHLine(fx, y, edge - fx, PAPER);
+        if (edge - fw >= 0) tft.drawFastHLine(fx, y, 2, DEEP);  // the page's edge
+        if (edge - 8 >= fx) tft.drawFastHLine(edge - 8, y, 5, LINEC);   // curl shading near the fold
+      }
+      tft.fillRect(edge, 0, std::min(CREASE, 480 - edge), 320, INK);   // the crease
+    }
+    tft.endWrite();
+    prev = edge;
+    if (k >= 1) break;
+    delay(4);
+  }
+}
+
 // ---------- screens ----------
 std::vector<std::pair<Box, int>> btns;   // the buttons on the current screen and what each one does
 void addBtn(const Box& b, const char* label, bool primary, int id) { button(b, label, primary); btns.push_back(std::make_pair(b, id)); }
 enum : int { B_NEW = 1000, B_MORE, B_BACK, B_WRITE, B_NOTYOU, B_EVERYONE, B_SPACE, B_DEL, B_OK, B_WRITEBACK, B_DONE, B_FLIP, B_KEY = 2000, B_NAME = 3000, B_LETTER = 4000 };
 
 void showWho() {
-  screen = WHO; btns.clear(); heading("Who are you?");
+  dimOut(); screen = WHO; btns.clear(); heading("Who are you?");
   text("Tap your name, or add yourself.", 240, 42, DEEP, &fonts::Font2, textdatum_t::top_center);
   const int per = 9; int pages = std::max(1, (int)((names.size() + per - 1) / per)); page %= pages;
   for (int i = 0; i < per; i++) {
@@ -634,13 +672,14 @@ void showWho() {
   }
   if (pages > 1) addBtn({20, 266, 136, 42}, "MORE NAMES", false, B_MORE);
   addBtn({320, 266, 140, 42}, "I'M NEW +", true, B_NEW);
+  dimIn();
 }
 void drawTyped() {
   tft.fillRect(90, 42, 300, 40, PAPER); tft.drawRect(90, 42, 300, 40, DEEP); tft.drawRect(91, 43, 298, 38, DEEP);
   std::string s = typed + "_"; text(s.c_str(), 240, 63, INK, &fonts::Font4, textdatum_t::middle_center);
 }
 void showType() {
-  screen = TYPE; btns.clear(); heading("Type your name"); drawTyped();
+  dimOut(); screen = TYPE; btns.clear(); heading("Type your name"); drawTyped();
   const char* rows[3] = {"QWERTYUIOP", "ASDFGHJKL", "ZXCVBNM"};
   for (int r = 0; r < 3; r++) {
     int n = strlen(rows[r]), x0 = (480 - (n * 46 - 4)) / 2;
@@ -648,8 +687,11 @@ void showType() {
   }
   addBtn({12, 250, 96, 44}, "BACK", false, B_BACK); addBtn({116, 250, 170, 44}, "SPACE", false, B_SPACE);
   addBtn({294, 250, 84, 44}, "DEL", false, B_DEL); addBtn({386, 250, 82, 44}, "OK", true, B_OK);
+  dimIn();
 }
+void paintHomeStrip(int x, int w);
 void showHome() {
+  const bool turn = screen == WRITE || screen == READ;   // coming out of a postcard: turn the page
   screen = HOME; btns.clear(); homeItems.clear();
   char h[40]; snprintf(h, sizeof h, "Hi, %s*", me.c_str()); homeHead = h;
   std::vector<MailInfo> mine = mailFor(me);
@@ -671,9 +713,11 @@ void showHome() {
     if (pages > 1) add({170, 266, 140, 36}, "MORE", 0, B_MORE, false);
   }
   skyStart();
+  if (turn) pageTurn(paintHomeStrip); else { dimOut(); skyCompose(Rc{0, 0, 480, 320}, 0); dimIn(); }
+  skyT0 = millis();   // the sky starts moving once it's all there
 }
 void showPick() {
-  screen = TOPICK; btns.clear(); heading("Who is it for?");
+  dimOut(); screen = TOPICK; btns.clear(); heading("Who is it for?");
   addBtn({20, 44, 440, 40}, "EVERYONE  (the big screen)", true, B_EVERYONE);
   std::vector<int> others; for (int i = 0; i < (int)names.size(); i++) if (!same(names[i], me)) others.push_back(i);
   const int per = 9; int pages = std::max(1, (int)((others.size() + per - 1) / per)); page %= pages;
@@ -685,9 +729,10 @@ void showPick() {
   }
   addBtn({20, 268, 180, 40}, "BACK", false, B_BACK);
   if (pages > 1) addBtn({320, 268, 140, 40}, "MORE NAMES", false, B_MORE);
+  dimIn();
 }
 void startWriting(const std::string& to) {
-  presetTo = to; pts.clear(); strokes.clear(); t0 = 0; tool = PEN; onBack = true; sideSize[0] = 0; sideSize[1] = 0; sizeIdx = sideSize[1]; screen = WRITE; btns.clear(); drawWriting(); liveStart();
+  presetTo = to; pts.clear(); strokes.clear(); t0 = 0; tool = PEN; onBack = true; sideSize[0] = 0; sideSize[1] = 0; sizeIdx = sideSize[1]; screen = WRITE; btns.clear(); pageTurn(paintWriteStrip); liveStart();
 }
 void signIn(const std::string& n) {
   me = n; addName(n); page = 0;
@@ -916,10 +961,10 @@ void skyStart() {
   skyT0 = millis(); skyLast = 0; sparkN = 0; birdAt(0);
   for (auto& c : skyClouds) c.drawnX = cloudX(c, 0);
   for (int k = 0; k < 9; k++) streakDrawn[k] = streakX(k, 0);
-  skyCompose(Rc{0, 0, 480, 320}, 0);
   birdPrev = birdRect(); sparkPrev = Rc{0, 0, 0, 0};
 }
 // one frame of the sky, about 30 a second; called from loop() while the home screen is up and nobody is touching it
+void paintHomeStrip(int x, int w) { skyCompose(Rc{x, 0, w, 320}, 0); }
 void homeSkyTick() {
   uint32_t now = millis(); if (now - skyLast < 33) return; skyLast = now;
   float t = (now - skyT0) / 1000.0f;
@@ -1040,6 +1085,7 @@ void sendTo(const std::string& to) {
 
 // ---------- reading a letter ----------
 Letter reading; char readTab[28];
+void paintReadStrip(int x, int w) { tft.setClipRect(x, 0, w, 320); tft.fillScreen(SCREEN); blankSideTab(readTab); tft.clearClipRect(); }
 // plays one side of a postcard with its own timing (long pauses shortened)
 void playSide(Letter& L, uint8_t side) {
   uint32_t clock = 0, prevEnd = 0; bool first = true;
@@ -1074,7 +1120,7 @@ void showRead(int num) {
   snprintf(readTab, sizeof readTab, "From %s*", reading.from.c_str());
   bool hasFront = false, hasBack = false; for (auto& st : reading.strokes) (st.side ? hasBack : hasFront) = true;
   onBack = !hasFront;
-  tft.fillScreen(SCREEN); blankSideTab(readTab);
+  pageTurn(paintReadStrip);
   // the envelope lands, then the front draws itself, the card flips, and the message writes itself
   drawSprite(env, PX + PW / 2 - 21, PY + PH / 2 - 18, 3); delay(500);
   blankSideTab(readTab); playSide(reading, curSide());
