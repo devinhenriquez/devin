@@ -188,6 +188,28 @@ header .sub{font-size:14px;color:var(--deep);opacity:.75;flex:1;min-width:12rem}
 .mlist .dbtn{text-align:left}
 .mlist .new{font-family:var(--display);color:var(--paper);background:var(--beak);padding:0 1cqw;margin-left:1cqw;font-size:.8em}
 .tool.home{aspect-ratio:auto;height:18%}
+/* keepsakes: PRINT, the clothesline of pinned postcards, and the whole wall */
+.btn.print{background:var(--beak);color:var(--ink);border-color:var(--deep)}
+.btn.print:disabled{background:var(--paper);color:var(--line)}
+.saved{position:absolute;left:50%;top:3%;transform:translateX(-50%);z-index:7;margin:0;background:var(--deep);color:var(--paper);padding:.6em 1.2em;font-size:clamp(10px,1.4cqw,16px);white-space:nowrap;pointer-events:none}
+.clothes{position:absolute;left:0;right:0;top:0;height:26%;pointer-events:none}
+.clothes svg{position:absolute;left:0;top:4%;width:100%;height:60%}
+.pin{position:absolute;width:7.2%;aspect-ratio:376/262;background:var(--paper);border:2px solid var(--deep);box-shadow:3px 3px 0 var(--deep);transform:rotate(var(--r,0deg));transform-origin:50% 0}
+.pin canvas{display:block;width:100%;height:100%;image-rendering:pixelated}
+.pin::before{content:"";position:absolute;left:50%;top:-14%;width:16%;height:22%;transform:translateX(-50%);background:var(--beak);border:1px solid var(--deep)}
+.pin.pop{animation:pinpop .5s cubic-bezier(.2,1.6,.5,1)}
+@keyframes pinpop{from{transform:rotate(var(--r,0deg)) translateY(-60%) scale(.3);opacity:0}}
+.wallview{position:absolute;inset:0;z-index:6;background:var(--sky);display:flex;flex-direction:column;gap:2%;padding:2.5% 4% 2%}
+.wv-head{display:flex;align-items:baseline;justify-content:center;gap:1.5em;color:var(--paper)}
+.wv-head h3{margin:0;font-family:var(--display);font-size:clamp(14px,2.4cqw,30px);letter-spacing:.06em}
+.wv-head span{font-size:clamp(10px,1.3cqw,16px)}
+.wv-grid{flex:1;min-height:0;overflow:auto;display:grid;grid-template-columns:repeat(4,1fr);gap:4% 3%;align-content:start;padding:2% 1%}
+.wv-card{padding:0;background:none;border:0;display:flex;flex-direction:column;align-items:center;gap:.5em;color:var(--paper);font-family:var(--body);font-size:clamp(9px,1.2cqw,15px);cursor:pointer}
+.wv-card canvas{width:100%;height:auto;aspect-ratio:376/262;image-rendering:pixelated;border:2px solid var(--deep);box-shadow:4px 4px 0 var(--deep);transform:rotate(var(--r,0deg));background:var(--paper)}
+.wv-card:hover canvas,.wv-card:focus-visible canvas{outline:3px solid var(--beak);outline-offset:2px}
+.wv-empty{grid-column:1/-1;text-align:center;color:var(--paper);font-size:clamp(11px,1.5cqw,18px)}
+.wv-bar{display:flex;justify-content:flex-end;gap:8px}
+@media (prefers-reduced-motion:reduce){.pin.pop{animation:none}}
 /* the device's drawing screen: big buttons, placed exactly where the real device has them (480 x 320 pixels) */
 .screen .tools,.screen .rail{display:contents}
 .screen .tool{position:absolute;aspect-ratio:auto;width:auto;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:.6cqw;color:var(--ink);font-size:clamp(6px,1.75cqw,10px);font-family:inherit}
@@ -326,6 +348,7 @@ body.present .envunder{width:16%;left:9%;top:58%}
     <div class="scene" id="scene">
       <canvas id="sky"></canvas>
       <div class="hush"></div>
+      <div class="clothes" id="clothes" hidden aria-label="Postcards pinned to the wall"><svg viewBox="0 0 100 30" preserveAspectRatio="none" aria-hidden="true"><path d="M-2 6 Q50 30 102 6" fill="none" stroke="#FFFFFF" stroke-width=".5" opacity=".85"/></svg></div>
       <canvas class="envunder" id="envunder" width="14" height="12"></canvas>
       <div class="rpaper" id="rpaper"><div class="flipper" id="flipper">
        <div class="face front">
@@ -346,6 +369,12 @@ body.present .envunder{width:16%;left:9%;top:58%}
       </div></div>
       <div class="wall" id="wall" aria-label="Mailboxes"></div>
       <canvas id="birds"></canvas>
+      <div class="wallview" id="wallView" hidden role="dialog" aria-label="The wall: every postcard sent to everyone">
+        <div class="wv-head"><h3>THE WALL</h3><span id="wvCount"></span></div>
+        <div class="wv-grid" id="wvGrid"></div>
+        <div class="wv-bar"><button class="btn light" id="wvBack">BACK</button><button class="btn print" id="wvPoster">EXPORT POSTER</button></div>
+      </div>
+      <p class="saved" id="savedNote" hidden></p>
       <p class="wait" id="wait">Waiting for a postcard…</p>
     </div>
     <div class="mac-foot">
@@ -353,6 +382,7 @@ body.present .envunder{width:16%;left:9%;top:58%}
       <button class="btn light" id="skip" disabled>SKIP</button>
       <button class="btn" id="replay" disabled>REPLAY</button>
       <button class="btn" id="writeBack" disabled>REPLY</button>
+      <button class="btn print" id="printBtn" disabled title="Save it as a postcard to print (S)">PRINT</button>
     </div>
     <div class="shelf">
       <h2>POSTCARDS</h2>
@@ -881,7 +911,7 @@ function prepCard(l){   // a fresh card: the front up if it has a picture, other
   $('rTab').textContent = `From ${l.from}★`; $('rTabB').textContent = l.to && l.to !== '*' ? `To ${l.to}★` : 'To everyone';
 }
 function deliver(l){
-  hideTutorial(); clearTimeout(idleTimer);
+  hideTutorial(); clearTimeout(idleTimer); wallInterrupt();
   if (!shelf.includes(l)){ shelf.unshift(l); renderShelf(); if (!l.sample) saveShelf(); }   // saved the moment it arrives
   queue.push(l);
   if (live.on){ liveStop(true); $('rpaper').classList.remove('open'); $('envunder').classList.remove('show'); scene.classList.remove('writing'); }   // the real postcard takes over from the live hints
@@ -911,7 +941,7 @@ function postmark(l){
   $('pmTime').textContent = time(l.at).toUpperCase();
 }
 async function replay(l){
-  current = l; skipping = false; $('skip').disabled = false; $('replay').disabled = true;
+  current = l; skipping = false; $('skip').disabled = false; $('replay').disabled = true; $('printBtn').disabled = false;
   postmark(l); flock.length = 0;
   prepCard(l);
   // the room goes quiet and the bird hops onto the card to watch
@@ -1309,7 +1339,8 @@ $('tutSkip').onclick = () => { sfx.tap(); hideTutorial(); };
 let idleTimer = null;
 function armIdle(){
   clearTimeout(idleTimer); if (!present()) return;
-  idleTimer = setTimeout(() => { if (busy) return; $('rpaper').classList.remove('open'); $('envunder').classList.remove('show'); scene.classList.remove('writing');
+  idleTimer = setTimeout(() => { if (busy || live.on) return; $('rpaper').classList.remove('open'); $('envunder').classList.remove('show'); scene.classList.remove('writing');
+    if (wallStart()) return;   // postcards sent to everyone come back one by one
     $('wait').hidden = false; $('status').textContent = 'Make a postcard on the pen device and press Send.'; showTutorial(true); }, 25000);
 }
 
@@ -1328,6 +1359,7 @@ function liveTabs(){
 function liveEvent(j){
   if (!j || typeof j !== 'object') return;
   if (j.e === 'end'){ liveStop(false); return; }
+  if (j.e !== 'end') wallInterrupt();   // someone is drawing: the wall steps aside
   if (busy || !$('reply').hidden){ if (live.on) liveStop(true); return; }   // a delivery, a replay or a reply has the screen
   clearTimeout(live.timer); live.timer = setTimeout(() => liveStop(false), 20000);   // the device went quiet: put the card away
   const side = +j.s === 0 ? 0 : 1;
@@ -1404,6 +1436,153 @@ function liveStop(quick){
   });
 }
 
+/* ================= keepsakes: a postcard to print, and the wall =================
+   PRINT saves the postcard on screen as two 6 x 4 in images at 300 dpi (front and back) to print double-sided.
+   The wall: when the Mac is quiet in presentation mode, postcards sent to everyone come back one by one and get
+   pinned to a line across the sky. V shows them all, and EXPORT POSTER saves the whole wall as one image. */
+const PRINT_W = 1800, PRINT_H = 1200;   // 6 x 4 in at 300 dpi
+const fontsReady = () => Promise.all([document.fonts.load('700 40px Silkscreen'), document.fonts.load('40px DotGothic16')]).catch(() => {});
+// one side of a postcard on its paper, k screen pixels per card pixel, crisp pixels
+function sideCanvas(l, side, k){
+  const base = document.createElement('canvas'); base.width = PW; base.height = PH;
+  if (side) backPaper(base); else blankPaper(base);
+  const ink = document.createElement('canvas'); ink.width = PW; ink.height = PH;
+  makeCard(ink).redraw(l.strokes.filter(s => (s.side ? 1 : 0) === side));
+  base.getContext('2d').drawImage(ink, 0, 0);
+  const out = document.createElement('canvas'); out.width = Math.round(PW * k); out.height = Math.round(PH * k);
+  const x = out.getContext('2d'); x.imageSmoothingEnabled = false; x.drawImage(base, 0, 0, out.width, out.height);
+  return out;
+}
+const fileName = l => `bluebird-${cleanName(l.from).toLowerCase().replace(/\s+/g, '-') || 'postcard'}-${time(l.at).toLowerCase().replace(/[^0-9a-z]+/g, '')}`;
+function download(cv, name){
+  return new Promise(res => cv.toBlob(b => { const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); res(); }, 'image/png'));
+}
+// a print-ready side: the card fills the height, centered on white
+async function printSide(l, side){
+  await fontsReady();
+  const k = PRINT_H / PH, cv = document.createElement('canvas'); cv.width = PRINT_W; cv.height = PRINT_H;
+  const x = cv.getContext('2d'); x.fillStyle = C.paper; x.fillRect(0, 0, PRINT_W, PRINT_H);
+  const ox = Math.round((PRINT_W - PW * k) / 2); x.drawImage(sideCanvas(l, side, k), ox, 0);
+  // the name tab, as on screen
+  const label = side ? (l.to && l.to !== '*' ? `To ${l.to}★` : 'To everyone') : `From ${l.from}★`;
+  x.font = `${Math.round(13 * k)}px DotGothic16, monospace`; const tw = Math.max(110 * k, x.measureText(label).width + 20 * k);
+  x.fillStyle = C.sky; x.fillRect(ox, 0, tw, 20 * k); x.fillStyle = C.deep; x.fillRect(ox + tw, 0, 2 * k, 22 * k); x.fillRect(ox, 20 * k, tw + 2 * k, 2 * k);
+  x.fillStyle = C.paper; x.textBaseline = 'middle'; x.fillText(label, ox + 8 * k, 10.5 * k);
+  if (side){
+    const W = PW * k, H = PH * k;
+    // the stamp, and a postmark with the real send time
+    x.imageSmoothingEnabled = false; x.drawImage($('stampC'), ox + W * (1 - .052 - .144), H * .132, W * .144, W * .144 * 26 / 22);
+    const r = W * .105, cx = ox + W * (1 - .13 - .105), cy = H * .08 + r;
+    x.save(); x.translate(cx, cy); x.rotate(-14 * Math.PI / 180); x.globalAlpha = .9;
+    x.strokeStyle = C.sky; x.lineWidth = 2 * k; x.beginPath(); x.arc(0, 0, r, 0, Math.PI * 2); x.stroke();
+    x.fillStyle = C.sky; x.textAlign = 'center'; x.font = `700 ${Math.round(r * .26)}px Silkscreen, monospace`;
+    x.fillText('BLUEBIRD', 0, -r * .32);
+    x.font = `${Math.round(r * .26)}px Silkscreen, monospace`;
+    x.fillText(l.at.toLocaleDateString('en-US', {month: 'short', day: 'numeric'}).toUpperCase(), 0, 0);
+    x.fillText(time(l.at).toUpperCase(), 0, r * .32);
+    x.restore();
+    // where it came from, small, under the address lines
+    x.fillStyle = C.sky; x.textAlign = 'left'; x.font = `${Math.round(5.2 * k)}px DotGothic16, monospace`;
+    const when = l.at.toLocaleDateString('en-US', {month: 'short', day: 'numeric', year: 'numeric'});
+    x.fillText(`From ${l.from}★ · Bluebird Post`, ox + 250 * k, 232 * k); x.fillText(`${when}, ${time(l.at)}`, ox + 250 * k, 241 * k);
+  }
+  return cv;
+}
+let savedTimer = null;
+function savedNote(msg){ const n = $('savedNote'); n.textContent = msg; n.hidden = false; clearTimeout(savedTimer); savedTimer = setTimeout(() => n.hidden = true, 3200); }
+$('printBtn').onclick = async () => {
+  const l = current; if (!l) return; sfx.tap();
+  const name = fileName(l);
+  await download(await printSide(l, 0), `${name}-front.png`);
+  await sleep(350); await download(await printSide(l, 1), `${name}-back.png`);
+  savedNote(`SAVED · ${name}-front.png + back.png · ready to print`);
+  $('status').textContent = 'Saved for printing: 6 × 4 in, front and back. Print double-sided on card stock.';
+};
+
+/* the wall */
+const wall = {on: false, i: 0, timer: null};
+const today = d => d.toDateString() === new Date().toDateString();
+const wallList = () => shelf.filter(l => !l.sample && (!l.to || l.to === '*') && today(l.at)).slice(0, 30).reverse();   // today's, oldest first
+const thumbs = new WeakMap();
+const thumbOf = l => { let t = thumbs.get(l); if (!t){ t = sideCanvas(l, 0, 1); thumbs.set(l, t); } const c = document.createElement('canvas'); c.width = t.width; c.height = t.height; c.getContext('2d').drawImage(t, 0, 0); return c; };
+const tilt = i => [-4, 3, -2, 2, -3, 4, -1, 3, -4, 2, -2, 1][i % 12];
+function renderClothes(n, popLast){
+  const box = $('clothes'); box.querySelectorAll('.pin').forEach(p => p.remove());
+  const list = wallList().slice(0, n), slots = Math.min(12, Math.max(6, wallList().length));
+  list.slice(-12).forEach((l, i, arr) => {
+    const u = (i + .5) / slots, pin = document.createElement('div'); pin.className = 'pin' + (popLast && i === arr.length - 1 ? ' pop' : '');
+    pin.style.left = `${u * 100 - 3.6}%`; pin.style.top = `${4 + 60 * (6 + 48 * u * (1 - u)) / 30 - 2}%`; pin.style.setProperty('--r', `${tilt(i)}deg`);
+    pin.appendChild(thumbOf(l)); box.appendChild(pin);
+  });
+}
+function wallStart(){
+  if (wall.on || busy || live.on || !wallList().length) return false;
+  wall.on = true; wall.i = 0; hideTutorial(); $('wait').hidden = true; $('clothes').hidden = false; renderClothes(0); wallStep();
+  return true;
+}
+function wallInterrupt(){ if (!wall.on) return; wall.on = false; clearTimeout(wall.timer); skipping = true; $('clothes').hidden = true; }
+async function wallStep(){
+  if (!wall.on) return;
+  const list = wallList();
+  if (wall.i >= list.length){   // a full round: the how-to plays for a while, then the wall starts over
+    wall.on = false; $('clothes').hidden = true; $('wait').hidden = false;
+    $('status').textContent = 'Make a postcard on the pen device and press Send.'; showTutorial(true);
+    clearTimeout(idleTimer); idleTimer = setTimeout(() => { if (!busy && !live.on){ hideTutorial(); wallStart(); } }, 20000);
+    return;
+  }
+  if (busy || live.on || queue.length){ wallInterrupt(); return; }
+  const l = list[wall.i];
+  busy = true; $('replay').disabled = true; $('writeBack').disabled = true;
+  prepCard(l); $('rpaper').classList.add('open'); $('envunder').classList.add('show');
+  await sleep(550);
+  if (wall.on) await replay(l);
+  $('rpaper').classList.remove('open'); $('envunder').classList.remove('show');
+  busy = false;
+  if (!wall.on){ $('clothes').hidden = true; if (queue.length) next(); return; }
+  wall.i++; renderClothes(wall.i, true); sfx.stamp();
+  $('status').textContent = `The wall: ${wall.i} of ${list.length} postcard${list.length > 1 ? 's' : ''} sent to everyone. Press V to see them all.`;
+  if (queue.length){ wallInterrupt(); next(); return; }
+  wall.timer = setTimeout(wallStep, 2200);
+}
+
+/* the whole wall at once, and a poster of it */
+function openWallView(){
+  const list = wallList().slice().reverse(), grid = $('wvGrid'); grid.textContent = '';
+  $('wvCount').textContent = list.length ? `${list.length} postcard${list.length > 1 ? 's' : ''} sent to everyone today` : '';
+  if (!list.length){ const p = el('p', 'wv-empty', 'Postcards sent to EVERYONE today will be pinned here.'); grid.appendChild(p); }
+  list.forEach((l, i) => {
+    const b = el('button', 'wv-card'); b.type = 'button'; b.setAttribute('aria-label', `Postcard from ${l.from}, ${time(l.at)}. Play it again`);
+    const t = thumbOf(l); t.style.setProperty('--r', `${tilt(i) / 2}deg`); b.append(t, `from ${l.from}★ · ${time(l.at)}`);
+    b.onclick = () => { if (busy) return; closeWallView(); wallInterrupt(); busy = true; prepCard(l); $('rpaper').classList.add('open'); $('envunder').classList.add('show'); $('wait').hidden = true; replay(l).then(() => { busy = false; armIdle(); }); };
+    grid.appendChild(b);
+  });
+  $('wvPoster').disabled = !list.length; $('wallView').hidden = false; sfx.open();
+}
+function closeWallView(){ $('wallView').hidden = true; }
+$('wvBack').onclick = () => { sfx.tap(); closeWallView(); };
+$('wvPoster').onclick = async () => {
+  const list = wallList().slice().reverse(); if (!list.length) return; sfx.tap(); await fontsReady();
+  const W = 2160, H = 2700, M = 144, cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+  const x = cv.getContext('2d'); x.imageSmoothingEnabled = false; x.fillStyle = C.paper; x.fillRect(0, 0, W, H);
+  x.drawImage(BIG[0], M, 110, GW * 5, GH * 5);
+  x.fillStyle = C.sky; x.textBaseline = 'alphabetic'; x.font = '700 112px Silkscreen, monospace'; x.fillText('BLUEBIRD POST', M + GW * 5 + 50, 250);
+  const day = new Date().toLocaleDateString('en-US', {month: 'long', day: 'numeric', year: 'numeric'});
+  x.fillStyle = C.deep; x.font = '40px DotGothic16, monospace'; x.fillText(`${list.length} postcard${list.length > 1 ? 's' : ''} sent to everyone · ${day}`, M + GW * 5 + 56, 320);
+  const cols = list.length <= 4 ? 2 : list.length <= 12 ? 3 : 4, gap = 56, cw = (W - 2 * M - (cols - 1) * gap) / cols, ch = cw * PH / PW, rowH = ch + 110;
+  const rows = Math.ceil(list.length / cols), top = 440, room = H - top - 200, s = Math.min(1, room / (rows * rowH));
+  list.forEach((l, i) => {
+    const c = i % cols, r = Math.floor(i / cols), w = cw * s, h = ch * s, px = M + c * (cw + gap) + (cw - w) / 2, py = top + r * rowH * s;
+    x.fillStyle = C.deep; x.fillRect(px + 12, py + 12, w, h);
+    x.drawImage(sideCanvas(l, 0, w / PW), px, py, w, h);
+    x.strokeStyle = C.deep; x.lineWidth = 6; x.strokeRect(px + 3, py + 3, w - 6, h - 6);
+    x.fillStyle = C.deep; x.font = `${Math.round(34 * Math.max(.7, s))}px DotGothic16, monospace`; x.fillText(`from ${l.from}★ · ${time(l.at)}`, px, py + h + 58 * s);
+  });
+  x.fillStyle = C.sky; x.fillRect(0, H - 110, W, 110); x.fillStyle = C.paper; x.textAlign = 'center'; x.font = '36px DotGothic16, monospace';
+  x.fillText('Made by hand on the Bluebird pen device, carried by a pixel bird to the big screen.', W / 2, H - 42);
+  await download(cv, `bluebird-post-wall-${new Date().toISOString().slice(0, 10)}.png`);
+  savedNote('SAVED · the wall as a poster (8 × 10 in)');
+};
+
 /* ================= presentation mode (#present): only the Mac screen, full screen ================= */
 function applyMode(){
   const on = location.hash === '#present';
@@ -1422,7 +1601,8 @@ addEventListener('hashchange', applyMode);
 
 /* ================= backup keys for the demo =================
    D  deliver the most recent saved letter (or the sample) if the device misbehaves
-   R  replay the letter on screen      T  show the how-to      F  full screen */
+   R  replay the letter on screen      T  show the how-to      F  full screen
+   S  save the postcard on screen to print      V  the whole wall (export a poster from there) */
 addEventListener('keydown', e => {
   if (e.target.closest && e.target.closest('input,textarea') || e.metaKey || e.ctrlKey || e.altKey || !$('reply').hidden) return;
   const k = e.key.toLowerCase(); audio();
@@ -1431,6 +1611,9 @@ addEventListener('keydown', e => {
   else if (k === 't') showTutorial(present());
   else if (k === 'f' && present()) $('pFull').click();
   else if (k === 'w' && !$('writeBack').disabled){ e.preventDefault(); openWriteBack(); }
+  else if (k === 's' && !$('printBtn').disabled){ e.preventDefault(); $('printBtn').click(); }
+  else if (k === 'v'){ e.preventDefault(); $('wallView').hidden ? openWallView() : closeWallView(); }
+  else if (k === 'escape' && !$('wallView').hidden) closeWallView();
   else if (k === 'p'){ post.showPrivate = !post.showPrivate; $('status').textContent = post.showPrivate ? 'Private postcards will open on the big screen (P to turn off).' : 'Private postcards stay sealed in their mailboxes.'; }
 });
 

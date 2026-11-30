@@ -20,6 +20,7 @@ White and blue only: --sky #2F86EB, --deep #1749A8, --ink #14357F, --line #C9DEF
 
 ## Working notes
 - Chrome only (Web Serial). Works from GitHub Pages (https) or opened as a local file.
+- Keepsakes (index.html): PRINT / S saves the current postcard as front + back PNGs (1800 × 1200, 6 × 4 in at 300 dpi) via sideCanvas/printSide. The wall: armIdle (presentation mode, 25 s quiet) calls wallStart, which replays today's public postcards one by one and pins them to the clothesline; deliveries and live hints interrupt it (wallInterrupt). V opens the whole wall; EXPORT POSTER saves 2160 × 2700.
 - `#present` = presentation mode. Key D delivers the last saved letter as a demo backup.
 - Letters are kept in localStorage (`bluebird-letters`, `bluebird-names`).
 - Figma: page "Walkthrough · Postcards" is the current click-through (15 frames, flow "Bluebird Post · postcards"); "Walkthrough (old letter version)" is the earlier letter flow.

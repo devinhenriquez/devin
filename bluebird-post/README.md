@@ -38,7 +38,9 @@ Click **PRESENTATION MODE**, then **CONNECT DEVICE**, pick the port, then **FULL
 
 While someone is making a postcard, the Mac shows a blank card with the bird watching and a little nib following the pen (sparks in the ink being used, and the card turns over when they FLIP). The drawing itself only appears when it's delivered.
 
-Keys: **D** delivers the last saved postcard (backup if the hardware acts up) · **R** replay · **T** how-to · **F** full screen · **W** draw from the Mac · **P** let private postcards open on the big screen.
+**Keepsakes:** PRINT (or **S**) saves the postcard on screen as two 6 × 4 in images at 300 dpi, front and back, to print double-sided. In presentation mode, when nobody has drawn for a while, today's postcards to everyone come back one by one and get pinned to a line across the sky. **V** shows the whole wall; EXPORT POSTER saves it as one 8 × 10 in image.
+
+Keys: **D** delivers the last saved postcard (backup if the hardware acts up) · **R** replay · **T** how-to · **F** full screen · **W** draw from the Mac · **P** let private postcards open on the big screen · **S** save to print · **V** the wall.
 
 **First test:** upload the device sketch, close the Arduino Serial Monitor, open the page in Chrome, CONNECT DEVICE, pick the board's port, tap POSTCARD +, choose EVERYONE, draw or write something and press SEND.
 
