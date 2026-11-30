@@ -66,10 +66,13 @@ public:
   }
 };
 LGFX tft;
+lgfx::LGFX_Sprite canvas(&tft);   // a piece of the screen, built off screen
+lgfx::LGFX_Sprite birdSpr[4];      // wings up, wings down, and both mirrored (for the home sky)
 Preferences prefs;
 
 // ---------- colors ----------
 uint16_t SKY, DEEP, INK, PAPER, LINEC, SCREEN, BEAK, WING;
+uint16_t BAND[5], STREAK;   // the home sky, darker at the top
 
 // ---------- layout ----------
 const int PX = 52, PY = 8, PW = 376, PH = 262;   // the postcard on the drawing screen
@@ -91,10 +94,25 @@ struct Pt { int16_t x, y; uint32_t t; };
 struct Stroke { uint8_t tool, size; uint16_t start, count; uint8_t color, side; };   // side 0 = the front (the picture), 1 = the back (the message)   // a stamp keeps its shape number in size
 std::vector<Pt> pts; std::vector<Stroke> strokes;
 const size_t MAX_PTS = 4000;
-Tool tool = PEN; uint8_t sizeIdx = 2, inkIdx = 1, stampIdx = 0;
-uint8_t sideSize[2] = {1, 2};   // each side keeps its own brush size: the message side starts thicker
+Tool tool = PEN; uint8_t sizeIdx = 0, inkIdx = 1, stampIdx = 0;
+uint8_t sideSize[2] = {0, 0};   // each side keeps its own brush size; both start on the thinnest
 bool paletteOpen = false;      // the color palette covers the card while it's open
-int homeBirdDrawn = 0;         // the mailbox bird on screen now: hop height * 2 + wings (1 = up), so it only redraws on a change
+// The home screen is a sky: the bird flies loops and rolls while it waits for a postcard to be made.
+// Each frame only the parts that changed are rebuilt off screen (in `canvas`) and pushed in one go, so nothing flickers.
+struct HomeItem { Box b; std::string label; uint8_t style; bool isNew; };   // style 0 white, 1 yellow
+std::vector<HomeItem> homeItems;
+std::string homeHead, homeSub;
+struct SkyCloud { float x0; int y; float s; float v; int drawnX; };
+SkyCloud skyClouds[4] = {{0, 100, 1.6f, 9, -999}, {200, 210, 2.2f, 14, -999}, {380, 280, 1.4f, 11, -999}, {90, 150, 1.2f, 7, -999}};
+struct Spark { int16_t x, y; uint32_t t; };
+Spark sparks[10]; int sparkN = 0;
+Rc birdPrev{0, 0, 0, 0}, sparkPrev{0, 0, 0, 0};
+int streakDrawn[9];
+uint32_t skyT0 = 0, skyLast = 0;
+bool skyMade = false, canvasOk = false;
+// where the bird is right now (worked out once per frame)
+struct BirdNow { float x, y, rot, sq; bool right, bubble, trick, up; };
+BirdNow bn{95, 190, 0, 1, true, false, false, true};
 bool onBack = true;   // which side of the postcard is showing
 uint32_t t0 = 0; bool drawing = false, wasTouch = false;
 
@@ -631,23 +649,27 @@ void showType() {
   addBtn({294, 250, 84, 44}, "DEL", false, B_DEL); addBtn({386, 250, 82, 44}, "OK", true, B_OK);
 }
 void showHome() {
-  screen = HOME; btns.clear();
-  char h[40]; snprintf(h, sizeof h, "Hi, %s*", me.c_str()); heading(h);
+  screen = HOME; btns.clear(); homeItems.clear();
+  char h[40]; snprintf(h, sizeof h, "Hi, %s*", me.c_str()); homeHead = h;
   std::vector<MailInfo> mine = mailFor(me);
   char sub[48]; if (mine.empty()) snprintf(sub, sizeof sub, "No postcards yet. Make someone one!");
   else snprintf(sub, sizeof sub, "You have %d postcard%s.", (int)mine.size(), mine.size() > 1 ? "s" : "");
-  text(sub, 240, 42, DEEP, &fonts::Font2, textdatum_t::top_center);
-  const int per = 4; int pages = std::max(1, (int)((mine.size() + per - 1) / per)); page %= pages;
-  for (int i = 0; i < per; i++) {
-    int k = page * per + i; if (k >= (int)mine.size()) break;
-    char l[40]; snprintf(l, sizeof l, "From %s*", mine[k].from.c_str());
-    Box b{20, 70 + i * 52, 300, 44}; addBtn(b, l, false, B_LETTER + mine[k].num);
-    if (!mine[k].read) { tft.fillRect(b.x + b.w - 50, b.y + 12, 40, 20, BEAK); text("NEW", b.x + b.w - 30, b.y + 23, PAPER, &fonts::Font0, textdatum_t::middle_center); }
+  homeSub = sub;
+  auto add = [](Box b, const std::string& l, uint8_t style, int id, bool isNew) { homeItems.push_back(HomeItem{b, l, style, isNew}); btns.push_back(std::make_pair(b, id)); };
+  if (mine.empty()) {
+    add({150, 166, 180, 64}, "POSTCARD +", 1, B_WRITE, false);
+    add({170, 244, 140, 40}, "NOT YOU?", 0, B_NOTYOU, false);
+  } else {
+    const int per = 3; int pages = std::max(1, (int)((mine.size() + per - 1) / per)); page %= pages;
+    for (int i = 0; i < per; i++) {
+      int k = page * per + i; if (k >= (int)mine.size()) break;
+      add({90, 70 + i * 44, 300, 38}, "From " + mine[k].from + "*", 0, B_LETTER + mine[k].num, !mine[k].read);
+    }
+    add({90, 206, 180, 50}, "POSTCARD +", 1, B_WRITE, false);
+    add({280, 206, 110, 50}, "NOT YOU?", 0, B_NOTYOU, false);
+    if (pages > 1) add({170, 266, 140, 36}, "MORE", 0, B_MORE, false);
   }
-  drawSprite(birdUp, 376, 72, 2); homeBirdDrawn = 1;
-  addBtn({336, 124, 128, 72}, "POSTCARD +", true, B_WRITE);
-  addBtn({336, 206, 128, 42}, "NOT YOU?", false, B_NOTYOU);
-  if (pages > 1) addBtn({336, 258, 128, 42}, "MORE", false, B_MORE);
+  skyStart();
 }
 void showPick() {
   screen = TOPICK; btns.clear(); heading("Who is it for?");
@@ -664,7 +686,7 @@ void showPick() {
   if (pages > 1) addBtn({320, 268, 140, 40}, "MORE NAMES", false, B_MORE);
 }
 void startWriting(const std::string& to) {
-  presetTo = to; pts.clear(); strokes.clear(); t0 = 0; tool = PEN; onBack = true; sideSize[0] = 1; sideSize[1] = 2; sizeIdx = sideSize[1]; screen = WRITE; btns.clear(); drawWriting(); liveStart();
+  presetTo = to; pts.clear(); strokes.clear(); t0 = 0; tool = PEN; onBack = true; sideSize[0] = 0; sideSize[1] = 0; sizeIdx = sideSize[1]; screen = WRITE; btns.clear(); drawWriting(); liveStart();
 }
 void signIn(const std::string& n) {
   me = n; addName(n); page = 0;
@@ -778,17 +800,146 @@ void bootAnimation() {
   while (touched()) delay(10);
 }
 
-// ----- 2. the mailbox bird: every few seconds it hops and flaps, then sits still again -----
-void homeBirdTick() {
-  uint32_t t = millis() % 3400;
-  int hop = 0; bool up = true;
-  if (t < 640) { hop = (int)lroundf(sinf(t / 640.0f * PI) * 6); up = (t / 90) % 2 == 0; }
-  int state = hop * 2 + (up ? 1 : 0);
-  if (state == homeBirdDrawn) return;
-  homeBirdDrawn = state;
+// ----- 2. the home sky: the bird flies about while it waits for a postcard -----
+// A 12-second routine: cruise (with a thought bubble of an empty postcard), loop-de-loop, swoop over the buttons,
+// barrel roll, turn, climb and dive back. Clouds drift and wind streaks blow past. Words and buttons stay in front.
+const float SKY_LOOP = 12.0f; const int BIRD_S = 5;
+float lerpf(float a, float b, float u) { return a + (b - a) * u; }
+float smooth(float u) { return u * u * (3 - 2 * u); }
+void birdAt(float t) {
+  t = fmodf(t, SKY_LOOP); float bob = sinf(t * 4) * 4;
+  bn = BirdNow{95, 190 + bob, 0, 1, true, t > .5f && t < 2.5f, false, true};
+  if (t < 2.5f) {}
+  else if (t < 4.0f) { float a = smooth((t - 2.5f) / 1.5f) * 2 * PI;                       // loop-de-loop
+    bn.x = 95 + 52 * sinf(a); bn.y = 190 - 52 + 52 * cosf(a); bn.rot = a * 180 / PI; bn.trick = true; }
+  else if (t < 6.0f) { float u = smooth((t - 4) / 2);                                       // swoop over to the right
+    bn.x = lerpf(95, 385, u); bn.y = 190 - sinf(u * PI) * 70; bn.rot = atan2f(cosf(u * PI) * 70 * PI, 290) * 180 / PI * .8f; }
+  else if (t < 7.2f) { bn.x = 385; bn.sq = cosf((t - 6) / 1.2f * 2 * PI); bn.trick = true; }   // barrel roll
+  else if (t < 8.0f) { bn.x = 385; bn.right = t < 7.6f; }                                       // turn around
+  else if (t < 10.0f) { float u = (t - 8) / 2; bn.right = false;                                 // climb, then dive back
+    if (u < .35f) { float v = smooth(u / .35f); bn.x = lerpf(385, 400, v); bn.y = lerpf(190, 110, v); bn.rot = 20 * v; }
+    else { float v = smooth((u - .35f) / .65f); bn.x = lerpf(400, 95, v); bn.y = 110 + sinf(v * PI) * 120 + 80 * v; bn.rot = -40 * cosf(v * PI); bn.trick = true; } }
+  else { bn.sq = t < 10.2f ? -1 : 1; }                                                          // and turn to face the buttons again
+  bn.up = ((int)(t / (bn.trick ? .09f : .16f))) % 2 == 0;
+}
+// the screen angle (clockwise) for the bird sprite: a left-facing bird is the mirrored sprite, so it tilts the other way
+float birdAngle() { return bn.right ? -bn.rot : bn.rot; }
+Rc birdRect() {
+  float zx = BIRD_S * std::max(.2f, fabsf(bn.sq)), w = 24 * zx, h = 21 * BIRD_S, a = birdAngle() * PI / 180;
+  float hw = (fabsf(w * cosf(a)) + fabsf(h * sinf(a))) / 2 + BIRD_S + 2, hh = (fabsf(w * sinf(a)) + fabsf(h * cosf(a))) / 2 + BIRD_S + 2;   // a little extra: rotated pixels can land just outside
+  Rc r{(int)(bn.x - hw), (int)(bn.y - hh), (int)(2 * hw) + 1, (int)(2 * hh) + 1};
+  if (bn.bubble) { int ax = (int)bn.x + 44, ay = (int)bn.y - 28; r = unite(r, Rc{ax - 4, ay - 52, 94, 56}); }
+  return r;
+}
+Rc sparkRect(uint32_t now) {
+  Rc r{0, 0, 0, 0};
+  for (int i = 0; i < sparkN; i++) if (now - sparks[i].t < 450) r = r.w ? unite(r, Rc{sparks[i].x - 2, sparks[i].y - 2, 5, 5}) : Rc{sparks[i].x - 2, sparks[i].y - 2, 5, 5};
+  return r;
+}
+bool meets(const Rc& r, int x, int y, int w, int h) { return r.x < x + w && x < r.x + r.w && r.y < y + h && y < r.y + r.h; }
+Rc cloudRect(const SkyCloud& c, int x) { return Rc{x - (int)(9 * c.s) - 1, c.y - (int)(12 * c.s) - 1, (int)(36 * c.s) + 3, (int)(23 * c.s) + 4}; }
+int cloudX(const SkyCloud& c, float t) { float x = fmodf(c.x0 - t * c.v, 620); if (x < 0) x += 620; return (int)x - 70; }
+int streakX(int k, float t) { float x = fmodf(k * 137 - t * 220, 640); if (x < 0) x += 640; return (int)x - 80; }
+void textOn(lgfx::LovyanGFX& g, const char* s, int x, int y, uint16_t col, const lgfx::IFont* font, textdatum_t datum) {
+  g.setFont(font); g.setTextColor(col); g.setTextDatum(datum); g.drawString(s, x, y);
+}
+// Paints the part of the sky scene at (ox, oy, w, h) into g, with that corner at g's (0, 0).
+void paintSky(lgfx::LovyanGFX& g, int ox, int oy, int w, int h, float t) {
+  const Rc R{ox, oy, w, h};
+  for (int i = 0; i < 5; i++) { int y0 = i * 64; if (y0 < oy + h && y0 + 64 > oy) g.fillRect(0, y0 - oy, w, 64, BAND[i]); }
+  for (int k = 0; k < 9; k++) { int x = streakX(k, t), y = 78 + k * 27, l = 26 + (k % 3) * 10;
+    if (meets(R, x, y, l, 2)) g.fillRect(x - ox, y - oy, l, 2, STREAK); }
+  for (auto& c : skyClouds) { int x = cloudX(c, t); if (!meets(R, cloudRect(c, x).x, cloudRect(c, x).y, cloudRect(c, x).w, cloudRect(c, x).h)) continue;
+    const int bl[4][3] = {{0, 0, 7}, {8, -3, 9}, {17, 0, 7}, {9, 2, 7}};
+    for (int pass = 0; pass < 2; pass++) for (auto& b : bl)
+      g.fillCircle(x + (int)(b[0] * c.s) - ox, c.y + (int)(b[1] * c.s) + (pass ? 0 : 2) - oy, (int)(b[2] * c.s), pass ? PAPER : LINEC); }
+  uint32_t now = skyT0 + (uint32_t)(t * 1000);
+  for (int i = 0; i < sparkN; i++) { uint32_t age = now - sparks[i].t; if (age >= 450) continue;
+    int r = age < 220 ? 2 : 1; if (meets(R, sparks[i].x - r, sparks[i].y - r, 2 * r + 1, 2 * r + 1)) g.fillRect(sparks[i].x - r - ox, sparks[i].y - r - oy, 2 * r + 1, 2 * r + 1, PAPER); }
+  Rc br = birdRect();
+  if (meets(R, br.x, br.y, br.w, br.h)) {
+    bool mirror = !bn.right; if (bn.sq < 0) mirror = !mirror;
+    lgfx::LGFX_Sprite& sp = birdSpr[(bn.up ? 0 : 1) + (mirror ? 2 : 0)];
+    sp.pushRotateZoom(&g, (float)(lroundf(bn.x) - ox), (float)(lroundf(bn.y) - oy),   // whole pixels, so every piece of the screen agrees
+                     birdAngle(), BIRD_S * std::max(.2f, fabsf(bn.sq)), BIRD_S, CLEAR_PX);
+    if (bn.bubble) {   // a thought bubble: an empty postcard, and dots that tick while it waits
+      int ax = (int)bn.x + 44 - ox, ay = (int)bn.y - 28 - oy, bx = ax + 18, by = ay - 50;
+      g.fillCircle(ax, ay, 3, PAPER); g.drawCircle(ax, ay, 3, DEEP); g.fillCircle(ax + 10, ay - 10, 5, PAPER); g.drawCircle(ax + 10, ay - 10, 5, DEEP);
+      g.fillRoundRect(bx, by, 70, 44, 12, PAPER); g.drawRoundRect(bx, by, 70, 44, 12, DEEP); g.drawRoundRect(bx + 1, by + 1, 68, 42, 11, DEEP);
+      g.drawRect(bx + 14, by + 11, 42, 22, DEEP); g.drawRect(bx + 15, by + 12, 40, 20, DEEP);
+      g.drawFastVLine(bx + 35, by + 14, 16, LINEC); g.drawRect(bx + 45, by + 14, 8, 8, SKY);
+      int dots = ((int)(t * 3)) % 4; for (int i = 0; i < 3; i++) if (i < dots) g.fillRect(bx + 40 + i * 5, by + 26, 2, 2, DEEP);
+    }
+  }
+  if (oy < 62) {   // the greeting, white with a hard shadow
+    textOn(g, homeHead.c_str(), 242 - ox, 12 - oy, DEEP, &fonts::Font4, textdatum_t::top_center);
+    textOn(g, homeHead.c_str(), 240 - ox, 10 - oy, PAPER, &fonts::Font4, textdatum_t::top_center);
+    textOn(g, homeSub.c_str(), 240 - ox, 42 - oy, PAPER, &fonts::Font2, textdatum_t::top_center);
+  }
+  for (auto& it : homeItems) {
+    const Box& b = it.b; if (!meets(R, b.x, b.y, b.w + 3, b.h + 3)) continue;
+    int x = b.x - ox, y = b.y - oy;
+    g.fillRect(x + 3, y + 3, b.w, b.h, DEEP); g.fillRect(x, y, b.w, b.h, it.style ? BEAK : PAPER);
+    g.drawRect(x, y, b.w, b.h, DEEP); g.drawRect(x + 1, y + 1, b.w - 2, b.h - 2, DEEP);
+    textOn(g, it.label.c_str(), x + b.w / 2, y + b.h / 2 + 1, INK, it.style ? &fonts::Font4 : &fonts::Font2, textdatum_t::middle_center);
+    if (it.isNew) { g.fillRect(x + b.w - 50, y + 9, 40, 20, BEAK); textOn(g, "NEW", x + b.w - 30, y + 20, PAPER, &fonts::Font0, textdatum_t::middle_center); }
+  }
+}
+// rebuilds one rectangle of the home screen, piece by piece through the canvas
+void skyCompose(Rc r, float t) {
+  int x0 = std::max(0, r.x), y0 = std::max(0, r.y), x1 = std::min(480, r.x + r.w), y1 = std::min(320, r.y + r.h);
+  if (x1 <= x0 || y1 <= y0) return;
+  if (!canvasOk) { tft.setClipRect(x0, y0, x1 - x0, y1 - y0); paintSky(tft, 0, 0, 480, 320, t); tft.clearClipRect(); return; }
+  const int CW = canvas.width(), CH = canvas.height();
+  for (int ty = y0; ty < y1; ty += CH) for (int tx = x0; tx < x1; tx += CW) {
+    int w = std::min(CW, x1 - tx), h = std::min(CH, y1 - ty);
+    canvas.setClipRect(0, 0, w, h); paintSky(canvas, tx, ty, w, h, t); canvas.clearClipRect();
+    tft.setClipRect(tx, ty, w, h); canvas.pushSprite(tx, ty); tft.clearClipRect();
+  }
+}
+void makeSky() {
+  if (skyMade) return; skyMade = true;
+  const char* hex[5] = {"2F86EB", "3A8DEC", "4896EE", "57A0F0", "69ABF2"};
+  for (int i = 0; i < 5; i++) { long v = strtol(hex[i], nullptr, 16); BAND[i] = tft.color565((v >> 16) & 255, (v >> 8) & 255, v & 255); }
+  STREAK = tft.color565(0xA9, 0xCC, 0xF5);
+  canvas.setColorDepth(16); canvasOk = canvas.createSprite(160, 112) != nullptr;   // about 35 KB; without it the sky still shows, just with less motion
+  for (int i = 0; i < 4; i++) {
+    birdSpr[i].setColorDepth(16); birdSpr[i].createSprite(24, 21); birdSpr[i].fillScreen(CLEAR_PX);
+    const char** rows = (i % 2 == 0) ? BIRD_UP : BIRD_DOWN;
+    for (int y = 0; y < 21; y++) for (int x = 0; x < 24; x++) if (rows[y][i >= 2 ? 23 - x : x] == '#') birdSpr[i].drawPixel(x, y, DEEP);
+    birdSpr[i].setPivot(12, 10.5f);
+  }
+}
+void skyStart() {
+  makeSky();
+  skyT0 = millis(); skyLast = 0; sparkN = 0; birdAt(0);
+  for (auto& c : skyClouds) c.drawnX = cloudX(c, 0);
+  for (int k = 0; k < 9; k++) streakDrawn[k] = streakX(k, 0);
+  skyCompose(Rc{0, 0, 480, 320}, 0);
+  birdPrev = birdRect(); sparkPrev = Rc{0, 0, 0, 0};
+}
+// one frame of the sky, about 30 a second; called from loop() while the home screen is up and nobody is touching it
+void homeSkyTick() {
+  uint32_t now = millis(); if (now - skyLast < 33) return; skyLast = now;
+  float t = (now - skyT0) / 1000.0f;
   tft.startWrite();
-  tft.fillRect(376, 64, 48, 52, SCREEN);
-  drawSprite(up ? birdUp : birdDown, 376, 72 - hop, 2);
+  for (int k = 0; k < 9; k++) { int x = streakX(k, t), l = 26 + (k % 3) * 10;
+    if (x != streakDrawn[k]) { int a = std::min(x, streakDrawn[k]), b = std::max(x, streakDrawn[k]) + l;
+      if (b - a > 200) { skyCompose(Rc{streakDrawn[k], 78 + k * 27, l, 2}, t); skyCompose(Rc{x, 78 + k * 27, l, 2}, t); }
+      else skyCompose(Rc{a, 78 + k * 27, b - a, 2}, t);
+      streakDrawn[k] = x; } }
+  for (auto& c : skyClouds) { int x = cloudX(c, t);
+    if (x != c.drawnX) { Rc a = cloudRect(c, c.drawnX), b = cloudRect(c, x);
+      if (abs(x - c.drawnX) > 100) { skyCompose(a, t); skyCompose(b, t); } else skyCompose(unite(a, b), t);
+      c.drawnX = x; } }
+  birdAt(t);
+  if (bn.trick) { if (sparkN == 10) { memmove(sparks, sparks + 1, 9 * sizeof(Spark)); sparkN = 9; }
+    sparks[sparkN++] = Spark{(int16_t)bn.x, (int16_t)(bn.y + 30), now}; }
+  Rc br = birdRect(), sr = sparkRect(now), r = unite(birdPrev, br);
+  if (sparkPrev.w) r = unite(r, sparkPrev);
+  if (sr.w) r = unite(r, sr);
+  skyCompose(r, t);
+  birdPrev = br; sparkPrev = sr;
   tft.endWrite();
 }
 
@@ -826,7 +977,7 @@ void arrivalAnimation(const std::string& from) {
 // the NEW tag on the first postcard grows and settles, twice
 void popNewTag() {
   if (mailFor(me).empty() || mailFor(me)[0].read) return;
-  const Box b{20, 70, 300, 44}; const int x = b.x + b.w - 50, y = b.y + 12;
+  const Box b{90, 70, 300, 38}; const int x = b.x + b.w - 50, y = b.y + 9;
   for (int i = 0; i < 2; i++) {
     tft.fillRect(x - 4, y - 3, 48, 26, BEAK); text("NEW", x + 20, y + 11, PAPER, &fonts::Font2, textdatum_t::middle_center); delay(140);
     tft.fillRect(x - 4, y - 3, 48, 26, PAPER); tft.fillRect(x, y, 40, 20, BEAK); text("NEW", x + 20, y + 11, PAPER, &fonts::Font0, textdatum_t::middle_center); delay(140);
@@ -1116,7 +1267,7 @@ void loop() {
   bool t = tft.getTouch(&x, &y);
   if (screen != WRITE) {
     if (t && !wasTouch) for (size_t i = 0; i < btns.size(); i++) if (btns[i].first.hit(x, y)) { int id = btns[i].second; handleButton(id); break; }
-    if (screen == HOME && !t) homeBirdTick();   // the mailbox bird comes alive now and then
+    if (screen == HOME && !t) homeSkyTick();   // the bird flies about while it waits
     wasTouch = t; delay(8); return;
   }
   // the writing screen

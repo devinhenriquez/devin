@@ -28,7 +28,7 @@ Make a postcard for someone on a small pen device: a message on the back, a pict
 4. **Make it:** write your message on the back (lines, address, stamp box), then **FLIP** and design the front (both sides are needed before SEND). Big buttons for a hard-to-aim resistive screen: pen, fill, eraser and stamps on the left (just pen and eraser on the back); COLOR (opens a palette of 8 big swatches) and 4 brush sizes, or the 4 stamps, under the card; SEND, FLIP, UNDO, HOME and CLEAR on the right. Buttons act when the pen lifts, and a near miss still counts (except HOME and CLEAR).
 5. **NOT YOU?** hands the device to the next person.
 
-Motion on the device: a start-up when it powers on (the bird swoops in and lands by the wordmark; tap to skip), the mailbox bird hops and flaps every few seconds, a bird delivers an envelope when a postcard arrives for you (then the NEW tag pops), and the send animation folds the card and the bird carries it off. Nothing moves while you draw.
+Motion on the device: a start-up when it powers on (the bird swoops in and lands by the wordmark; tap to skip), the home screen is a sky where the bird flies loops, swoops, barrel rolls and dives while it waits for a postcard (with a thought bubble of an empty postcard), a bird delivers an envelope when a postcard arrives for you (then the NEW tag pops), and the send animation folds the card and the bird carries it off. Nothing moves while you draw.
 
 Hold the screen while pressing reset to recalibrate the touch, or to erase all names and postcards.
 

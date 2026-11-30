@@ -689,10 +689,10 @@ function renderStrip(box, st, onchange, dotUnit = 'cqw', dotScale = 1 / 4.8){
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
 /* ================= the device ================= */
 let name = 'Devin';
-const dev = {tool: 'pen', sizeIdx: 2, ink: 1, stampIdx: 0};
+const dev = {tool: 'pen', sizeIdx: 0, ink: 1, stampIdx: 0};
 const devClock = {t0: null}, surfF = makeSurface($('dInk'), dev, devClock, 0), surfB = makeSurface($('dInkB'), dev, devClock, 1);
 let devBack = true;   // the back (the message) comes first
-const devSideSize = [1, 2];   // each side keeps its own brush size: the message side starts thicker
+const devSideSize = [0, 0];   // each side keeps its own brush size; both start on the thinnest
 const surf = () => devBack ? surfB : surfF;
 for (const sf of [surfF, surfB]){
   sf.locked = () => sending;
@@ -1386,7 +1386,7 @@ function signIn(n){
   if (serialWriter) sendToDevice(JSON.stringify({hello: n})).catch?.(() => {});
   showView('home');
 }
-function startWriting(){ surfF.clear(); surfB.clear(); devClock.t0 = null; devSideSize[0] = 1; devSideSize[1] = 2; if (devBack) dev.sizeIdx = 2; pick('pen'); showDevSide(true); showView('write'); liveEvent({e: 'start', from: name, to: presetTo || '*', s: 1}); }
+function startWriting(){ surfF.clear(); surfB.clear(); devClock.t0 = null; devSideSize[0] = 0; devSideSize[1] = 0; dev.sizeIdx = 0; pick('pen'); showDevSide(true); showView('write'); liveEvent({e: 'start', from: name, to: presetTo || '*', s: 1}); }
 /* plays a postcard on the device on this page (front, flip, back) and gives back a way to return to the draft */
 async function showCardOnDevice(l){
   const dF = surfF.strokes, dB = surfB.strokes, wasBack = devBack;
