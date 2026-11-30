@@ -76,6 +76,7 @@ const int PX = 52, PY = 8, PW = 376, PH = 262;   // the postcard on the drawing 
 const int TAB_H = 20, TOPY = TAB_H + 2;          // nothing is painted under the name tab row
 const int STRIP_Y = 276;                          // the color button and sizes, or the stamps, under the card
 struct Box { int x, y, w, h; bool hit(int px, int py) const { return px >= x && px < x + w && py >= y && py < y + h; } };
+struct Rc { int x, y, w, h; };   // a plain rectangle (for animation frames)
 // Big buttons, because a resistive screen is hard to aim on. The front has four tools; the back (the message) just pen and eraser.
 const Box bPen{4, 6, 44, 70}, bFill{4, 84, 44, 70}, bErase{4, 162, 44, 70}, bStamp{4, 240, 44, 70};
 const Box bPenB{4, 6, 44, 148}, bEraseB{4, 162, 44, 148};
@@ -698,7 +699,6 @@ bool frameWait(uint32_t& next, bool skippable) {
   if (skippable && touched()) return false;
   return true;
 }
-struct Rc { int x, y, w, h; };
 Rc unite(const Rc& a, const Rc& b) { int x0 = std::min(a.x, b.x), y0 = std::min(a.y, b.y), x1 = std::max(a.x + a.w, b.x + b.w), y1 = std::max(a.y + a.h, b.y + b.h); return Rc{x0, y0, x1 - x0, y1 - y0}; }
 
 // ----- 1. the start-up: the bird swoops in and lands next to the wordmark (about 2.5 s, tap to skip) -----
