@@ -129,7 +129,15 @@ header .sub{font-size:14px;color:var(--deep);opacity:.75;flex:1;min-width:12rem}
 .tool.flip{aspect-ratio:auto;height:19%;color:var(--deep);font-size:clamp(6px,1.8cqw,10px);display:flex;flex-direction:column;justify-content:center;align-items:center;gap:4%}
 .tool.flip canvas{width:60%;height:auto;aspect-ratio:1}
 .tool:disabled{opacity:.4;cursor:default}
-.tool.send.incomplete{opacity:.55}
+#send.incomplete{opacity:1;background:var(--line);color:var(--ink)}
+/* a postcard has two sides: the steps in the tab row, and FLIP in yellow (with a wiggle) once this side is done */
+.steps span{position:absolute;top:1.15%;width:16.49%;height:5.34%;display:flex;align-items:center;justify-content:center;background:var(--paper);border:1px solid var(--line);color:var(--sky);font-size:clamp(5px,1.55cqw,9px);white-space:nowrap;pointer-events:none}
+.steps span:first-child{left:64.89%}.steps span:last-child{left:82.45%}
+.steps span.on{background:var(--sky);border-color:var(--deep);color:var(--paper)}
+.screen.reading .steps{display:none}
+.tool.flip.next{background:var(--beak);animation:nudge 3s 1.5s infinite}
+@keyframes nudge{0%,14%,100%{translate:0}2%,8%{translate:3px}5%,11%{translate:-3px}}
+@media (prefers-reduced-motion:reduce){.tool.flip.next{animation:none}}
 .rpaper .stamp{position:absolute;inset:auto;right:5.2%;top:13.2%;width:14.4%;height:auto;aspect-ratio:22/26}
 .postmark{position:absolute;right:13%;top:8%;width:21%;aspect-ratio:1;border:2px solid var(--sky);border-radius:50%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2%;
   color:var(--sky);font-family:var(--display);font-size:clamp(5px,1.1cqw,11px);line-height:1.25;text-align:center;transform:rotate(-14deg);opacity:.9;pointer-events:none}
@@ -321,12 +329,13 @@ body.present .envunder{width:16%;left:9%;top:58%}
           <canvas id="dLinesB" class="side-b" width="376" height="262"></canvas>
           <canvas id="dInkB" class="side-b" width="376" height="262"></canvas>
           <div class="nametab" id="dTab">To everyone</div>
+          <div class="steps" id="dSteps" aria-hidden="true"><span class="on">1 MESSAGE</span><span>2 PICTURE</span></div>
           <p class="ph" id="ph">Make a postcard for<small>everyone</small><em>draw, write, or both</em></p>
         </div>
         <div class="strip" id="dStrip"></div>
         <div class="palette" id="palette" hidden><b>PICK A COLOR</b></div>
         <div class="rail">
-          <button class="tool send" id="send" aria-label="Send postcard" disabled><canvas width="8" height="8"></canvas>SEND</button>
+          <button class="tool send" id="send" aria-label="Send postcard" disabled><canvas width="8" height="8"></canvas><span id="sendLbl">SEND</span></button>
           <button class="tool flip" id="flipBtn" aria-label="Turn the card over"><canvas width="8" height="8"></canvas><span id="flipLbl">FRONT</span></button>
           <button class="tool undo" id="tUndo" aria-label="Undo last stroke"><canvas width="8" height="8"></canvas><span>UNDO</span></button>
           <button class="tool home" id="homeBtn" aria-label="Back to your mailbox"><canvas width="8" height="8"></canvas></button>
@@ -714,10 +723,13 @@ function setPrompt(){
   if (devBack){ const sm = document.createElement('small'); sm.textContent = cardFor(presetTo); em.textContent = 'a few words is plenty,'; const em2 = document.createElement('em'); em2.textContent = 'then FLIP to design the front'; em2.style.marginTop = '0'; $('ph').replaceChildren('Write to', sm, em, em2); }
   else { em.textContent = 'draw, color, fill, stamp'; $('ph').replaceChildren('Now the front!', em); }
   $('dTab').textContent = `To ${cardFor(presetTo)}`;
+  const st = $('dSteps').children; st[0].classList.toggle('on', devBack); st[1].classList.toggle('on', !devBack);
 }
 function refreshSend(){   // a postcard needs both sides: SEND looks ready only then, and points to what's missing before that
   const f = surfF.hasInk(), b = surfB.hasInk();
   $('send').disabled = !(f || b); $('send').classList.toggle('incomplete', !(f && b)); $('ph').hidden = surf().strokes.length > 0;
+  $('sendLbl').textContent = (f || b) && !(f && b) ? 'FLIP FIRST' : 'SEND';
+  $('flipBtn').classList.toggle('next', devBack ? (b && !f) : (f && !b));   // this side is done, the other is still blank
 }
 function devToast(msg, ms = 1300){ const t = document.createElement('div'); t.className = 'toast'; t.textContent = msg; $('screen').appendChild(t); setTimeout(() => t.remove(), ms); }
 function showDevSide(back){
@@ -1336,7 +1348,7 @@ let devView = 'write', presetTo = null, typed = '', reading = null;
 const dui = $('dui');
 function dbtn(text, cls, fn){ const b = el('button', 'dbtn' + (cls ? ' ' + cls : ''), text); b.onclick = () => { sfx.tap(); fn(); }; return b; }
 function showView(v){
-  devView = v; dui.textContent = '';
+  devView = v; dui.textContent = ''; $('screen').classList.toggle('reading', v === 'read');
   dui.hidden = v === 'write' || v === 'read';
   document.querySelectorAll('#screen .mailnote').forEach(n => n.remove());
   if (v === 'who'){
@@ -1390,10 +1402,11 @@ function startWriting(){ surfF.clear(); surfB.clear(); devClock.t0 = null; devSi
 async function showCardOnDevice(l){
   const dF = surfF.strokes, dB = surfB.strokes, wasBack = devBack;
   const front = l.strokes.filter(s => !s.side), back = l.strokes.filter(s => s.side);
+  $('screen').classList.add('reading');
   showDevSide(!front.length); $('ph').hidden = true; $('dTab').textContent = `From ${l.from}★`;
   if (front.length) await playStrokes(surfF.card, front); else surfF.card.clear();
   if (back.length){ if (front.length){ await sleep(500); await flipDev(true); $('ph').hidden = true; $('dTab').textContent = `From ${l.from}★`; } await playStrokes(surfB.card, back); } else surfB.card.clear();
-  return () => { surfF.strokes = dF; surfB.strokes = dB; surfF.card.redraw(dF); surfB.card.redraw(dB); showDevSide(wasBack); };
+  return () => { surfF.strokes = dF; surfB.strokes = dB; surfF.card.redraw(dF); surfB.card.redraw(dB); $('screen').classList.toggle('reading', devView === 'read'); showDevSide(wasBack); };
 }
 async function readLetter(l){
   showView('read'); reading = l; sfx.open();
