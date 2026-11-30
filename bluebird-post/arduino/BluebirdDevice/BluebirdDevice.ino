@@ -41,6 +41,7 @@
 #define SERIAL_BAUD   921600      // must match the Mac page
 #define RADIO_CHANNEL 1           // must match the receiver
 #define MAX_LETTERS   60          // oldest letters are removed past this
+#define SKY_CANVAS    true        // home sky drawn off screen first (smooth); set false if the home screen ever looks scrambled
 // pen feel (resistive touch)
 #define PEN_SETTLE    2           // readings skipped when the pen lands (the first ones are often off)
 #define PEN_SMOOTH    0.45f       // 0.2 = very smooth but laggy, 1.0 = raw
@@ -894,7 +895,7 @@ void skyCompose(Rc r, float t) {
   for (int ty = y0; ty < y1; ty += CH) for (int tx = x0; tx < x1; tx += CW) {
     int w = std::min(CW, x1 - tx), h = std::min(CH, y1 - ty);
     canvas.setClipRect(0, 0, w, h); paintSky(canvas, tx, ty, w, h, t); canvas.clearClipRect();
-    tft.setClipRect(tx, ty, w, h); canvas.pushSprite(tx, ty); tft.clearClipRect();
+    tft.setClipRect(tx, ty, w, h); canvas.pushSprite(tx, ty); tft.waitDMA(); tft.clearClipRect();   // wait: the screen copies the canvas in the background, and the next piece would overwrite it mid-copy
   }
 }
 void makeSky() {
@@ -902,11 +903,11 @@ void makeSky() {
   const char* hex[5] = {"2F86EB", "3A8DEC", "4896EE", "57A0F0", "69ABF2"};
   for (int i = 0; i < 5; i++) { long v = strtol(hex[i], nullptr, 16); BAND[i] = tft.color565((v >> 16) & 255, (v >> 8) & 255, v & 255); }
   STREAK = tft.color565(0xA9, 0xCC, 0xF5);
-  canvas.setColorDepth(16); canvasOk = canvas.createSprite(160, 112) != nullptr;   // about 35 KB; without it the sky still shows, just with less motion
+  canvas.setColorDepth(16); canvasOk = SKY_CANVAS && canvas.createSprite(160, 112) != nullptr;   // about 35 KB; without it the sky still shows, just with less motion
   for (int i = 0; i < 4; i++) {
     birdSpr[i].setColorDepth(16); birdSpr[i].createSprite(24, 21); birdSpr[i].fillScreen(CLEAR_PX);
     const char** rows = (i % 2 == 0) ? BIRD_UP : BIRD_DOWN;
-    for (int y = 0; y < 21; y++) for (int x = 0; x < 24; x++) if (rows[y][i >= 2 ? 23 - x : x] == '#') birdSpr[i].drawPixel(x, y, DEEP);
+    for (int y = 0; y < 21; y++) for (int x = 0; x < 24; x++) if (rows[y][i >= 2 ? 23 - x : x] == '#') birdSpr[i].drawPixel(x, y, INK);   // the darkest blue, so it stands out on the sky
     birdSpr[i].setPivot(12, 10.5f);
   }
 }
