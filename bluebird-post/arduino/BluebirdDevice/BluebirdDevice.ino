@@ -93,6 +93,7 @@ const size_t MAX_PTS = 4000;
 Tool tool = PEN; uint8_t sizeIdx = 2, inkIdx = 1, stampIdx = 0;
 uint8_t sideSize[2] = {1, 2};   // each side keeps its own brush size: the message side starts thicker
 bool paletteOpen = false;      // the color palette covers the card while it's open
+int homeBirdDrawn = 0;         // the mailbox bird on screen now: hop height * 2 + wings (1 = up), so it only redraws on a change
 bool onBack = true;   // which side of the postcard is showing
 uint32_t t0 = 0; bool drawing = false, wasTouch = false;
 
@@ -642,7 +643,7 @@ void showHome() {
     Box b{20, 70 + i * 52, 300, 44}; addBtn(b, l, false, B_LETTER + mine[k].num);
     if (!mine[k].read) { tft.fillRect(b.x + b.w - 50, b.y + 12, 40, 20, BEAK); text("NEW", b.x + b.w - 30, b.y + 23, PAPER, &fonts::Font0, textdatum_t::middle_center); }
   }
-  drawSprite(birdUp, 376, 72, 2);
+  drawSprite(birdUp, 376, 72, 2); homeBirdDrawn = 1;
   addBtn({336, 124, 128, 72}, "POSTCARD +", true, B_WRITE);
   addBtn({336, 206, 128, 42}, "NOT YOU?", false, B_NOTYOU);
   if (pages > 1) addBtn({336, 258, 128, 42}, "MORE", false, B_MORE);
@@ -671,32 +672,203 @@ void signIn(const std::string& n) {
 }
 
 // ---------- sending ----------
+// ---------- motion ----------
+// Small, bird-sized animations only: the screen can't redraw all of itself smoothly, and nothing moves
+// while someone is drawing. Each frame erases where the bird was and draws it where it is.
+bool wingsUp() { return (millis() / 90) % 2 == 0; }   // the wings swap every 90 ms, like on the Mac
+float easeOut3(float k) { return 1 - (1 - k) * (1 - k) * (1 - k); }
+float easeInOut(float k) { return k < .5f ? 2 * k * k : 1 - (-2 * k + 2) * (-2 * k + 2) / 2; }
+// the bird at any size (sx, sy = screen pixels per bird pixel), top-left at x, y
+void drawBirdF(bool up, int x, int y, float sx, float sy) {
+  uint16_t (&g)[21][24] = up ? birdUp : birdDown;
+  for (int r = 0; r < 21; r++) {
+    int y0 = y + (int)lroundf(r * sy), y1 = y + (int)lroundf((r + 1) * sy); if (y1 <= y0) continue;
+    for (int c = 0; c < 24; c++) {
+      if (g[r][c] == CLEAR_PX) continue;
+      int x0 = x + (int)lroundf(c * sx), x1 = x + (int)lroundf((c + 1) * sx);
+      if (x1 > x0) tft.fillRect(x0, y0, x1 - x0, y1 - y0, g[r][c]);
+    }
+  }
+}
+// waits for the next frame (about 60 a second); a tap skips when skippable
+bool touched() { int tx, ty; return tft.getTouch(&tx, &ty); }
+bool frameWait(uint32_t& next, bool skippable) {
+  while ((int32_t)(millis() - next) < 0) delay(1);
+  next += 16;
+  if (skippable && touched()) return false;
+  return true;
+}
+struct Rc { int x, y, w, h; };
+Rc unite(const Rc& a, const Rc& b) { int x0 = std::min(a.x, b.x), y0 = std::min(a.y, b.y), x1 = std::max(a.x + a.w, b.x + b.w), y1 = std::max(a.y + a.h, b.y + b.h); return Rc{x0, y0, x1 - x0, y1 - y0}; }
+
+// ----- 1. the start-up: the bird swoops in and lands next to the wordmark (about 2.5 s, tap to skip) -----
+const int LOGO_BX = 68, LOGO_BY = 128, LOGO_S = 3;   // where the bird lands, and its size (72 x 63)
+const int WORD_X = 156, WORD_Y = 124;                 // "BLUEBIRD / POST", blocky 8 x 8 letters at 4x
+void drawWordmark(int letters) {
+  const char* l1 = "BLUEBIRD"; const char* l2 = "POST";
+  char a[9] = {0}, b[5] = {0};
+  for (int i = 0; i < 8 && i < letters; i++) a[i] = l1[i];
+  for (int i = 0; i < 4 && i < letters - 8; i++) b[i] = l2[i];
+  tft.setFont(&fonts::Font8x8C64); tft.setTextSize(4); tft.setTextDatum(textdatum_t::top_left);
+  tft.setTextColor(LINEC); tft.drawString(a, WORD_X + 3, WORD_Y + 3); tft.drawString(b, WORD_X + 3, WORD_Y + 43);
+  tft.setTextColor(SKY);   tft.drawString(a, WORD_X, WORD_Y);         tft.drawString(b, WORD_X, WORD_Y + 40);
+  tft.setTextSize(1);
+}
+// puts back whatever the start-up shows inside one rectangle
+void bootRestore(const Rc& r, int letters, bool landed) {
+  tft.setClipRect(r.x, r.y, r.w, r.h);
+  tft.fillRect(r.x, r.y, r.w, r.h, PAPER);
+  drawWordmark(letters);
+  if (landed) drawBirdF(true, LOGO_BX, LOGO_BY, LOGO_S, LOGO_S);
+  tft.clearClipRect();
+}
+void bootAnimation() {
+  tft.fillScreen(PAPER);
+  uint32_t t0 = millis(), next = t0; bool go = true; int shown = 0;
+  Rc prev{0, 0, 0, 0};
+  // the wordmark types itself out while a speck appears at the top right
+  // then the speck grows into the bird and swoops down in an arc to its spot (0.5 s to 1.7 s)
+  while (go) {
+    uint32_t t = millis() - t0; if (t >= 1700) break;
+    int letters = std::min(12, (int)(t / 40));
+    tft.startWrite();
+    if (letters != shown) { drawWordmark(letters); shown = letters; }
+    if (t >= 500) {
+      float e = easeOut3((t - 500) / 1200.0f), sc = (.06f + .94f * e) * LOGO_S;
+      float sx = 480 * .88f, sy = 320 * .14f;
+      int px = (int)(sx + (LOGO_BX - sx) * e), py = (int)(sy + (LOGO_BY - sy) * e - sinf(e * PI) * 320 * .12f);
+      int w = (int)(24 * sc) + 2, h = (int)(21 * sc) + 2;
+      Rc now{px - (w - 24 * LOGO_S) / 2, py - (h - 21 * LOGO_S) / 2, w, h};   // it grows around its middle
+      if (prev.w) bootRestore(prev, shown, false);
+      drawBirdF(wingsUp(), now.x, now.y, sc, sc);
+      prev = now;
+    }
+    tft.endWrite();
+    go = frameWait(next, true);
+  }
+  if (!go) { while (touched()) delay(10); tft.fillScreen(PAPER); drawWordmark(12); drawBirdF(true, LOGO_BX, LOGO_BY, LOGO_S, LOGO_S); delay(250); return; }
+  // landed: a little squash from its feet, then ten pixel sparkles burst out and fade
+  if (prev.w) bootRestore(prev, 12, false);
+  drawWordmark(12);
+  const int BW = 24 * LOGO_S, BH = 21 * LOGO_S;
+  drawBirdF(true, LOGO_BX, LOGO_BY + BH * 14 / 100, LOGO_S, LOGO_S * .86f); delay(80);
+  bootRestore(Rc{LOGO_BX, LOGO_BY, BW, BH}, 12, true);
+  const float ang[10] = {0.12f, 0.77f, 1.41f, 1.98f, 2.63f, 3.27f, 3.84f, 4.52f, 5.09f, 5.71f};
+  const float spd[10] = {0.83f, 0.61f, 0.95f, 0.72f, 1.07f, 0.55f, 0.88f, 0.66f, 1.02f, 0.78f};
+  const int cx = LOGO_BX + BW / 2, cy = LOGO_BY + BH / 2, P = 3;
+  Rc old[10]; for (int i = 0; i < 10; i++) old[i] = Rc{0, 0, 0, 0};
+  next = millis(); uint32_t s0 = millis();
+  while (go) {
+    float sk = (millis() - s0) / 450.0f; if (sk > 1) break;
+    tft.startWrite();
+    for (int i = 0; i < 10; i++) if (old[i].w) bootRestore(old[i], 12, true);
+    for (int i = 0; i < 10; i++) {
+      float d = (14 + 26 * sk * spd[i]) * BW / 20.0f;
+      int x = cx + (int)(cosf(ang[i]) * d), y = cy + (int)(sinf(ang[i]) * d);
+      uint16_t col = sk < .7f ? (i % 3 ? SKY : BEAK) : LINEC;   // they pale before they vanish
+      tft.fillRect(x - P / 2, y - P / 2, P, P, col);
+      if (i % 2 == 0) { tft.fillRect(x - P * 3 / 2, y - P / 2, P, P, col); tft.fillRect(x + P / 2, y - P / 2, P, P, col); tft.fillRect(x - P / 2, y - P * 3 / 2, P, P, col); tft.fillRect(x - P / 2, y + P / 2, P, P, col); }
+      old[i] = Rc{x - P * 3 / 2, y - P * 3 / 2, P * 3, P * 3};
+    }
+    tft.endWrite();
+    go = frameWait(next, true);
+  }
+  for (int i = 0; i < 10; i++) if (old[i].w) bootRestore(old[i], 12, true);
+  if (go) { uint32_t w = millis(); while (millis() - w < 600) { if (touched()) break; delay(10); } }
+  while (touched()) delay(10);
+}
+
+// ----- 2. the mailbox bird: every few seconds it hops and flaps, then sits still again -----
+void homeBirdTick() {
+  uint32_t t = millis() % 3400;
+  int hop = 0; bool up = true;
+  if (t < 640) { hop = (int)lroundf(sinf(t / 640.0f * PI) * 6); up = (t / 90) % 2 == 0; }
+  int state = hop * 2 + (up ? 1 : 0);
+  if (state == homeBirdDrawn) return;
+  homeBirdDrawn = state;
+  tft.startWrite();
+  tft.fillRect(376, 64, 48, 52, SCREEN);
+  drawSprite(up ? birdUp : birdDown, 376, 72 - hop, 2);
+  tft.endWrite();
+}
+
+// ----- 3. a postcard arrives: the bird flies in with an envelope, drops it, and the NEW tag pops -----
+void drawCarry(bool up, int x, int y, int S) { drawSprite(env, x + 5 * S, y + 13 * S, S); if (up) drawSprite(birdUp, x, y, S); else drawSprite(birdDown, x, y, S); }
+void arrivalAnimation(const std::string& from) {
+  const int S = 3, BW = 24 * S, BH = 21 * S + 4 * S + 12 * S;   // the bird plus the envelope under it
+  char h[40]; snprintf(h, sizeof h, "A postcard from %s*!", from.c_str());
+  tft.fillScreen(SCREEN); text(h, 240, 24, SKY, &fonts::Font4, textdatum_t::top_center);
+  const int ex = 240 - 7 * S, ey = 196;                         // where the envelope lands
+  const int tx = ex - 5 * S, ty = ey - 13 * S;                  // the bird when the envelope is in its feet
+  uint32_t next = millis(), t0 = millis(); Rc prev{0, 0, 0, 0};
+  for (;;) {   // in from the left, a gentle swoop
+    float k = (millis() - t0) / 900.0f; if (k > 1) k = 1;
+    float e = easeOut3(k);
+    int x = (int)(-80 + (tx + 80) * e), y = (int)(70 + (ty - 70) * e - sinf(e * PI) * 24);
+    tft.startWrite(); if (prev.w) tft.fillRect(prev.x, prev.y, prev.w, prev.h, SCREEN);
+    drawCarry(wingsUp(), x, y, S); tft.endWrite(); prev = Rc{x, y, BW, BH};
+    if (k >= 1) break; frameWait(next, false);
+  }
+  t0 = millis();
+  for (;;) {   // it lets go: the envelope drops a little and bounces while the bird flies off up and right
+    float k = (millis() - t0) / 700.0f; if (k > 1) k = 1;
+    float e = k * k;
+    int bx = (int)(tx + 320 * e), by = (int)(ty - 150 * e);
+    int drop = k < .35f ? (int)(10 * k / .35f) : (int)(10 - 6 * sinf((k - .35f) / .65f * PI) * (1 - k));
+    tft.startWrite(); tft.fillRect(prev.x, prev.y, prev.w, prev.h, SCREEN); tft.fillRect(ex - 2, ey - 2, 14 * S + 4, 12 * S + 16, SCREEN);
+    drawSprite(env, ex, ey + drop, S);
+    if (wingsUp()) drawSprite(birdUp, bx, by, S); else drawSprite(birdDown, bx, by, S);
+    tft.endWrite(); prev = Rc{bx, by, 24 * S, 21 * S};
+    if (k >= 1) break; frameWait(next, false);
+  }
+  delay(350);
+}
+// the NEW tag on the first postcard grows and settles, twice
+void popNewTag() {
+  if (mailFor(me).empty() || mailFor(me)[0].read) return;
+  const Box b{20, 70, 300, 44}; const int x = b.x + b.w - 50, y = b.y + 12;
+  for (int i = 0; i < 2; i++) {
+    tft.fillRect(x - 4, y - 3, 48, 26, BEAK); text("NEW", x + 20, y + 11, PAPER, &fonts::Font2, textdatum_t::middle_center); delay(140);
+    tft.fillRect(x - 4, y - 3, 48, 26, PAPER); tft.fillRect(x, y, 40, 20, BEAK); text("NEW", x + 20, y + 11, PAPER, &fonts::Font0, textdatum_t::middle_center); delay(140);
+  }
+}
+
+// ----- 4. sending: the card folds into an envelope, the bird swoops in, takes it and flies off -----
 void sendAnimation() {
   tft.setClipRect(PX - 2, PY - 2, PW + 4, PH + 4);
-  for (int k = 1; k <= 8; k++) {
-    float f = 1 - k / 9.0f; int w = PW * f, h = PH * f;
-    tft.fillRect(PX - 2, PY - 2, PW + 4, PH + 4, SCREEN);
-    tft.fillRect(PX + (PW - w) / 2, PY + (PH - h) / 2, w, h, PAPER); tft.drawRect(PX + (PW - w) / 2, PY + (PH - h) / 2, w, h, DEEP);
-    delay(28);
+  const int S = 3, EW = 14 * S, EH = 12 * S, ex = PX + PW / 2 - EW / 2, ey = PY + PH / 2 - EH / 2 + 20;
+  uint32_t next = millis(), t0 = millis(); Rc prev{PX - 2, PY - 2, PW + 4, PH + 4};
+  for (;;) {   // fold: the card shrinks down to envelope size
+    float k = (millis() - t0) / 320.0f; if (k > 1) k = 1;
+    float e = easeInOut(k);
+    int w = (int)(PW + (EW - PW) * e), h = (int)(PH + (EH - PH) * e), x = ex + EW / 2 - w / 2, y = (int)(PY + (ey - PY) * e) + (int)((PH - h) * (1 - e) / 2);
+    tft.startWrite(); tft.fillRect(prev.x, prev.y, prev.w, prev.h, SCREEN);
+    tft.fillRect(x, y, w, h, PAPER); tft.drawRect(x, y, w, h, DEEP); tft.drawRect(x + 1, y + 1, w - 2, h - 2, DEEP);
+    tft.endWrite(); prev = Rc{x, y, w, h};
+    if (k >= 1) break; frameWait(next, false);
   }
-  tft.fillRect(PX - 2, PY - 2, PW + 4, PH + 4, SCREEN);
-  const int S = 3, ex = PX + PW / 2 - 7 * S, ey = PY + PH / 2 - 6 * S;
-  drawSprite(env, ex, ey, S);
-  int prevX = PX - 60, prevY = PY + 40;
-  for (int k = 0; k <= 16; k++) {
-    float e = k / 16.0f; e = e * e * (3 - 2 * e);
-    int bx = PX - 60 + (ex - 15 - (PX - 60)) * e, by = PY + 40 + (ey - 48 - (PY + 40)) * e;
-    tft.fillRect(prevX, prevY, 24 * S, 21 * S, SCREEN); drawSprite(env, ex, ey, S);
-    if (k % 2) drawSprite(birdUp, bx, by, S); else drawSprite(birdDown, bx, by, S);
-    prevX = bx; prevY = by; delay(22);
+  tft.fillRect(prev.x, prev.y, prev.w, prev.h, SCREEN); drawSprite(env, ex, ey, S);
+  const int tx = ex - 5 * S, ty = ey - 13 * S, BW = 24 * S, BH = 21 * S;
+  t0 = millis(); prev = Rc{0, 0, 0, 0};
+  for (;;) {   // the bird swoops in from the left
+    float k = (millis() - t0) / 560.0f; if (k > 1) k = 1;
+    float e = easeInOut(k);
+    int x = (int)(PX - 80 + (tx - PX + 80) * e), y = (int)(PY + 10 + (ty - PY - 10) * e - sinf(e * PI) * 20);
+    tft.startWrite(); if (prev.w) tft.fillRect(prev.x, prev.y, prev.w, prev.h, SCREEN);
+    drawSprite(env, ex, ey, S);
+    if (wingsUp()) drawSprite(birdUp, x, y, S); else drawSprite(birdDown, x, y, S);
+    tft.endWrite(); prev = Rc{x, y, BW, BH};
+    if (k >= 1) break; frameWait(next, false);
   }
-  for (int k = 1; k <= 18; k++) {
-    float e = k / 18.0f; e *= e;
-    int nx = ex - 15 + 260 * e, ny = ey - 48 - 90 * e;
-    tft.fillRect(prevX, prevY, 24 * S, 21 * S + 40, SCREEN);
-    drawSprite(env, nx + 15, ny + 44, S);
-    if (k % 2) drawSprite(birdUp, nx, ny, S); else drawSprite(birdDown, nx, ny, S);
-    prevX = nx; prevY = ny; delay(22);
+  delay(90);   // it grabs the envelope
+  t0 = millis(); prev = Rc{tx, ty, BW, BH + EH};
+  for (;;) {   // and flies off up and to the right with it
+    float k = (millis() - t0) / 700.0f; if (k > 1) k = 1;
+    float e = k * k;
+    int x = (int)(tx + 300 * e), y = (int)(ty - 120 * e);
+    tft.startWrite(); tft.fillRect(prev.x, prev.y, prev.w, prev.h + 4 * S, SCREEN);
+    drawCarry(wingsUp(), x, y, S); tft.endWrite(); prev = Rc{x, y, BW, BH + EH};
+    if (k >= 1) break; frameWait(next, false);
   }
   tft.clearClipRect();
 }
@@ -766,7 +938,7 @@ void mailArrived(const std::string& json) {
   storeLetter(json);
   std::string to = field(json, "to"), from = field(json, "from");
   if (me.empty() || !same(to, me)) return;
-  if (screen == HOME) { toast("A NEW POSTCARD FOR YOU!"); delay(1200); showHome(); }
+  if (screen == HOME) { page = 0; arrivalAnimation(from); showHome(); popNewTag(); }
   else if (screen == WRITE && !drawing) { char m[40]; snprintf(m, sizeof m, "NEW POSTCARD FROM %s*", from.c_str()); toast(m); delay(1300); drawWriting(); }
 }
 std::string serialLine;
@@ -833,6 +1005,7 @@ void setup() {
   if (held) offerErase();
   radioBegin();
   pts.reserve(MAX_PTS);
+  bootAnimation();
   showWho();
   Serial.println("LOG Bluebird device ready");
 }
@@ -943,6 +1116,7 @@ void loop() {
   bool t = tft.getTouch(&x, &y);
   if (screen != WRITE) {
     if (t && !wasTouch) for (size_t i = 0; i < btns.size(); i++) if (btns[i].first.hit(x, y)) { int id = btns[i].second; handleButton(id); break; }
+    if (screen == HOME && !t) homeBirdTick();   // the mailbox bird comes alive now and then
     wasTouch = t; delay(8); return;
   }
   // the writing screen
