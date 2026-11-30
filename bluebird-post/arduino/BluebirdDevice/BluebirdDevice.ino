@@ -626,6 +626,7 @@ void livePen(int x, int y, bool tap) {
 // just behind the turning page, so you never see it being built. Every other change is a bird wipe: the
 // bluebird flies across from left to right and the new screen appears behind it.
 void drawBirdF(bool up, int x, int y, float sx, float sy);
+float easeInOut(float k);
 void (*wipeDraw)() = nullptr;   // draws a whole screen; the wipes call it clipped to one strip at a time
 void paintViaClip(int x, int w) { tft.setClipRect(x, 0, w, 320); wipeDraw(); tft.clearClipRect(); }
 void birdWipe(StripPaint paint) {
@@ -648,7 +649,6 @@ void birdWipe(StripPaint paint) {
     delay(4);
   }
 }
-float easeInOut(float k);
 void pageTurn(StripPaint paint) {
   const int FLAP = 40, CREASE = 3; const uint32_t DUR = 560;
   uint32_t start = millis(); int prev = 480;
