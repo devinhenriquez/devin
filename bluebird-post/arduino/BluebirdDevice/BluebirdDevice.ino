@@ -623,14 +623,33 @@ void livePen(int x, int y, bool tap) {
 
 // ---------- changing screens ----------
 // Into and out of the postcard, a page turns over from right to left: the new screen is drawn strip by strip
-// just behind the turning page, so you never see it being built. Every other change is a quick fade: the
-// backlight dims, the next screen is drawn in the dark, and it brightens again.
-bool screenDark = false;
-void dimOut() { if (screenDark) return; for (int i = 7; i > 0; i--) { tft.setBrightness(i * 32); delay(13); } tft.setBrightness(0); screenDark = true; }
-void dimIn()  { if (!screenDark) return; for (int i = 1; i < 10; i++) { tft.setBrightness(i * 26); delay(14); } tft.setBrightness(255); screenDark = false; }
+// just behind the turning page, so you never see it being built. Every other change is a bird wipe: the
+// bluebird flies across from left to right and the new screen appears behind it.
+void drawBirdF(bool up, int x, int y, float sx, float sy);
+void (*wipeDraw)() = nullptr;   // draws a whole screen; the wipes call it clipped to one strip at a time
+void paintViaClip(int x, int w) { tft.setClipRect(x, 0, w, 320); wipeDraw(); tft.clearClipRect(); }
+void birdWipe(StripPaint paint) {
+  const int S = 3, BW = 24 * S, BH = 21 * S; const uint32_t DUR = 620;
+  uint32_t start = millis(); int prev = 0;
+  for (;;) {
+    float k = std::min(1.0f, (millis() - start) / (float)DUR);
+    int edge = (int)lroundf((480 + BW) * easeInOut(k));      // the bird's beak; the new screen is everything left of it
+    int x0 = std::max(0, prev - BW - 2), x1 = std::min(480, edge);
+    tft.startWrite();
+    if (x1 > x0) paint(x0, x1 - x0);                          // the new strip, and where the bird just was
+    if (edge < 480 + BW) {
+      int by = 160 - BH / 2 + (int)lroundf(sinf(k * PI * 3) * 10);
+      if (edge < 480) tft.fillRect(edge, 0, 2, 320, DEEP);   // the line it draws across
+      drawBirdF(((millis() - start) / 80) % 2 == 0, edge - BW, by, S, S);
+    }
+    tft.endWrite();
+    prev = edge;
+    if (k >= 1) break;
+    delay(4);
+  }
+}
 float easeInOut(float k);
 void pageTurn(StripPaint paint) {
-  if (screenDark) { paint(0, 480); dimIn(); return; }
   const int FLAP = 40, CREASE = 3; const uint32_t DUR = 560;
   uint32_t start = millis(); int prev = 480;
   for (;;) {
@@ -661,8 +680,8 @@ std::vector<std::pair<Box, int>> btns;   // the buttons on the current screen an
 void addBtn(const Box& b, const char* label, bool primary, int id) { button(b, label, primary); btns.push_back(std::make_pair(b, id)); }
 enum : int { B_NEW = 1000, B_MORE, B_BACK, B_WRITE, B_NOTYOU, B_EVERYONE, B_SPACE, B_DEL, B_OK, B_WRITEBACK, B_DONE, B_FLIP, B_KEY = 2000, B_NAME = 3000, B_LETTER = 4000 };
 
-void showWho() {
-  dimOut(); screen = WHO; btns.clear(); heading("Who are you?");
+void drawWho() {
+  screen = WHO; btns.clear(); heading("Who are you?");
   text("Tap your name, or add yourself.", 240, 42, DEEP, &fonts::Font2, textdatum_t::top_center);
   const int per = 9; int pages = std::max(1, (int)((names.size() + per - 1) / per)); page %= pages;
   for (int i = 0; i < per; i++) {
@@ -672,14 +691,14 @@ void showWho() {
   }
   if (pages > 1) addBtn({20, 266, 136, 42}, "MORE NAMES", false, B_MORE);
   addBtn({320, 266, 140, 42}, "I'M NEW +", true, B_NEW);
-  dimIn();
 }
+void showWho() { wipeDraw = drawWho; birdWipe(paintViaClip); }
 void drawTyped() {
   tft.fillRect(90, 42, 300, 40, PAPER); tft.drawRect(90, 42, 300, 40, DEEP); tft.drawRect(91, 43, 298, 38, DEEP);
   std::string s = typed + "_"; text(s.c_str(), 240, 63, INK, &fonts::Font4, textdatum_t::middle_center);
 }
-void showType() {
-  dimOut(); screen = TYPE; btns.clear(); heading("Type your name"); drawTyped();
+void drawType() {
+  screen = TYPE; btns.clear(); heading("Type your name"); drawTyped();
   const char* rows[3] = {"QWERTYUIOP", "ASDFGHJKL", "ZXCVBNM"};
   for (int r = 0; r < 3; r++) {
     int n = strlen(rows[r]), x0 = (480 - (n * 46 - 4)) / 2;
@@ -687,8 +706,8 @@ void showType() {
   }
   addBtn({12, 250, 96, 44}, "BACK", false, B_BACK); addBtn({116, 250, 170, 44}, "SPACE", false, B_SPACE);
   addBtn({294, 250, 84, 44}, "DEL", false, B_DEL); addBtn({386, 250, 82, 44}, "OK", true, B_OK);
-  dimIn();
 }
+void showType() { wipeDraw = drawType; birdWipe(paintViaClip); }
 void paintHomeStrip(int x, int w);
 void showHome() {
   const bool turn = screen == WRITE || screen == READ;   // coming out of a postcard: turn the page
@@ -713,11 +732,11 @@ void showHome() {
     if (pages > 1) add({170, 266, 140, 36}, "MORE", 0, B_MORE, false);
   }
   skyStart();
-  if (turn) pageTurn(paintHomeStrip); else { dimOut(); skyCompose(Rc{0, 0, 480, 320}, 0); dimIn(); }
+  if (turn) pageTurn(paintHomeStrip); else birdWipe(paintHomeStrip);
   skyT0 = millis();   // the sky starts moving once it's all there
 }
-void showPick() {
-  dimOut(); screen = TOPICK; btns.clear(); heading("Who is it for?");
+void drawPick() {
+  screen = TOPICK; btns.clear(); heading("Who is it for?");
   addBtn({20, 44, 440, 40}, "EVERYONE  (the big screen)", true, B_EVERYONE);
   std::vector<int> others; for (int i = 0; i < (int)names.size(); i++) if (!same(names[i], me)) others.push_back(i);
   const int per = 9; int pages = std::max(1, (int)((others.size() + per - 1) / per)); page %= pages;
@@ -729,8 +748,8 @@ void showPick() {
   }
   addBtn({20, 268, 180, 40}, "BACK", false, B_BACK);
   if (pages > 1) addBtn({320, 268, 140, 40}, "MORE NAMES", false, B_MORE);
-  dimIn();
 }
+void showPick() { wipeDraw = drawPick; birdWipe(paintViaClip); }
 void startWriting(const std::string& to) {
   presetTo = to; pts.clear(); strokes.clear(); t0 = 0; tool = PEN; onBack = true; sideSize[0] = 0; sideSize[1] = 0; sizeIdx = sideSize[1]; screen = WRITE; btns.clear(); pageTurn(paintWriteStrip); liveStart();
 }
