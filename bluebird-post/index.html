@@ -51,12 +51,12 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--beak);outline-o
 #intro{position:fixed;inset:0;z-index:70;background:#3F93EE;transition:opacity .45s, visibility .45s}
 #intro.done{opacity:0;visibility:hidden}
 #intro video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
-#introPlay{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%)}
+#introSound{position:absolute;left:calc(max(16px,env(safe-area-inset-left,0px)) + 8px);bottom:calc(env(safe-area-inset-bottom,0px) + 28px);margin:0;font-family:var(--display);font-size:13px;letter-spacing:.08em;color:var(--paper);text-shadow:2px 2px 0 var(--deep);opacity:.85;pointer-events:none}
 #introSkip{position:absolute;right:calc(max(16px,env(safe-area-inset-right,0px)) + 8px);bottom:calc(env(safe-area-inset-bottom,0px) + 24px);
   font-family:var(--display);font-weight:700;font-size:16px;letter-spacing:.08em;color:var(--deep);background:rgba(255,255,255,.85);
   border:3px solid var(--deep);box-shadow:3px 3px 0 var(--deep);padding:8px 16px;cursor:pointer}
 #introSkip:hover{background:var(--paper)}
-#introSkip:focus-visible,#introPlay:focus-visible{outline:3px solid var(--beak);outline-offset:3px}
+#introSkip:focus-visible{outline:3px solid var(--beak);outline-offset:3px}
 #clouds{position:absolute;inset:0;width:100%;height:100%;image-rendering:pixelated}
 .title-card{position:relative;display:flex;flex-direction:column;align-items:center;gap:clamp(14px,3vh,26px);text-align:center;color:var(--paper);max-width:32rem}
 .wordmark{font-family:var(--display);font-weight:700;font-size:clamp(34px,8.4vw,92px);line-height:1;margin:0;letter-spacing:.02em;white-space:nowrap;text-transform:uppercase;
@@ -173,7 +173,37 @@ header .sub{font-size:14px;color:var(--deep);opacity:.75;flex:1;min-width:12rem}
 .btn:disabled{opacity:.4;cursor:default}
 .btn.light{color:var(--sky);background:var(--paper)}
 .status{flex:1;min-width:10rem;font-size:14px;color:var(--deep)}
-.shelf{border-top:2px solid var(--line);padding:12px}
+.shelf{border-top:2px solid var(--line);padding:12px;display:none}   /* the cork board replaced the list */
+/* the board and the Mac are separate: this page's copy of the device (and REPLY from the Mac) only show in backup mode (#backup or Shift+B) */
+body:not(.backup) .stage{grid-template-columns:minmax(0,1fr)}
+body:not(.backup) .stage>section:first-of-type{display:none}
+body:not(.backup) #writeBack{display:none}
+/* the cork board: postcards pinned up at a slant, the newest in the middle with the one notification (yellow pin, NEW) */
+.cork{position:absolute;left:3%;right:3%;bottom:2.5%;height:31%;z-index:2;background-color:#C9965E;
+  background-image:radial-gradient(#A8743F 1px,transparent 1.5px),radial-gradient(#DDB07A 1px,transparent 1.5px),radial-gradient(#B88349 1.5px,transparent 2px);
+  background-size:9px 9px,13px 13px,23px 19px;background-position:0 0,5px 7px,11px 3px;
+  border:clamp(5px,1cqw,11px) solid #8A5A2B;overflow:visible;box-shadow:inset 0 0 0 2px #6E4520,inset 0 6px 0 rgba(110,69,32,.25),4px 4px 0 var(--deep)}
+.cork-empty{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;margin:0;font-family:var(--display);font-size:clamp(9px,1.5cqw,16px);letter-spacing:.08em;color:#6E4520;opacity:.8}
+.cork-card{position:absolute;height:54%;aspect-ratio:376/262;transform:translate(-50%,-50%) rotate(var(--r,0deg));background:var(--paper);border:2px solid var(--deep);
+  box-shadow:3px 3px 0 rgba(20,53,127,.45);padding:0;cursor:pointer;transition:transform .2s}
+.cork-card:hover{transform:translate(-50%,-52%) rotate(var(--r,0deg)) scale(1.04)}
+.cork-card canvas{display:block;width:100%;height:100%;image-rendering:pixelated}
+.cork-card::before{content:"";position:absolute;left:50%;top:-7%;width:clamp(7px,1.15cqw,13px);aspect-ratio:1;transform:translateX(-50%);background:var(--sky);border:2px solid var(--deep);border-radius:50%;z-index:1}
+.cork-card.new{height:74%}
+.cork-card.new::before{background:var(--beak)}
+.cork-card.new::after{content:"NEW";position:absolute;right:-7%;top:-14%;font-family:var(--display);font-weight:700;font-size:clamp(7px,1.15cqw,13px);color:var(--ink);background:var(--beak);border:2px solid var(--deep);padding:1px 5px;transform:rotate(9deg)}
+.cork-card.drop{animation:pinDrop .6s cubic-bezier(.2,1.4,.5,1) both}
+@keyframes pinDrop{from{transform:translate(-50%,-95%) rotate(calc(var(--r,0deg) - 10deg)) scale(1.3);opacity:0}}
+.cork-card.shake{animation:pinShake .45s}
+@keyframes pinShake{25%{transform:translate(-50%,-50%) rotate(calc(var(--r,0deg) + 4deg))}75%{transform:translate(-50%,-50%) rotate(calc(var(--r,0deg) - 4deg))}}
+.cork-card.sealed{background:var(--mist)}
+.cork-card.sealed svg{position:absolute;inset:0;width:100%;height:100%}
+.cork-card.sealed span{position:absolute;left:0;right:0;bottom:9%;text-align:center;font-family:var(--body);font-size:clamp(7px,1.25cqw,14px);color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:0 4%}
+.scene.has-board .rpaper{top:35%;width:46%;z-index:3}
+.scene.has-board .envunder{top:30%;width:22%;z-index:3}
+.scene.has-board .wait{bottom:37%}
+body.present .scene.has-board .rpaper{width:min(46%,calc(46vh * 376 / 262))}
+@media (prefers-reduced-motion:reduce){.cork-card.drop,.cork-card.shake{animation:none}}
 .shelf h2{font-family:var(--display);font-size:12px;letter-spacing:.14em;color:var(--sky);margin:0 0 8px;font-weight:700}
 .letters{display:flex;flex-wrap:wrap;gap:8px;list-style:none;margin:0;padding:0}
 .letters button{font-family:var(--body);font-size:14px;color:var(--ink);background:var(--mist);border:2px solid var(--line);padding:4px 10px}
@@ -261,7 +291,7 @@ header .sub{font-size:14px;color:var(--deep);opacity:.75;flex:1;min-width:12rem}
 .palette .sw.on{outline:4px solid var(--deep);outline-offset:2px}
 
 /* ---------- the mailbox wall on the Mac ---------- */
-.wall{position:absolute;left:0;right:0;bottom:0;z-index:2;display:flex;flex-wrap:wrap;justify-content:center;gap:clamp(4px,.8cqw,10px);padding:0 2% 1.4%}
+.wall{display:none!important;position:absolute;left:0;right:0;bottom:0;z-index:2;display:flex;flex-wrap:wrap;justify-content:center;gap:clamp(4px,.8cqw,10px);padding:0 2% 1.4%}
 .cubby{font-family:var(--body);width:clamp(58px,9cqw,124px);background:var(--paper);border:2px solid var(--deep);box-shadow:3px 3px 0 var(--deep);padding:4px 4px 5px;display:flex;flex-direction:column;align-items:center;gap:3px;color:var(--ink);font-size:clamp(9px,1.2cqw,15px)}
 .cubby b{font-weight:400;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .cubby .slot{height:clamp(12px,1.6cqw,20px);width:100%;background:var(--mist);border:2px solid var(--line);display:flex;align-items:center;justify-content:center;gap:2px}
@@ -315,7 +345,7 @@ body.present .envunder{width:16%;left:9%;top:58%}
 
 <div id="intro" hidden>
   <video id="introVid" src="intro/intro.mp4" playsinline preload="auto"></video>
-  <button class="big" id="introPlay" type="button" hidden>▶ PLAY</button>
+  <p id="introSound" hidden>CLICK ANYWHERE FOR SOUND</p>
   <button id="introSkip" type="button">SKIP ▸▸</button>
 </div>
 
@@ -382,7 +412,7 @@ body.present .envunder{width:16%;left:9%;top:58%}
   </section>
 
   <section class="mac" aria-label="Mac screen">
-    <div class="scene" id="scene">
+    <div class="scene has-board" id="scene">
       <canvas id="sky"></canvas>
       <div class="hush"></div>
       <div class="clothes" id="clothes" hidden aria-label="Postcards pinned to the wall"><svg viewBox="0 0 100 30" preserveAspectRatio="none" aria-hidden="true"><path d="M-2 6 Q50 30 102 6" fill="none" stroke="#FFFFFF" stroke-width=".5" opacity=".85"/></svg></div>
@@ -405,6 +435,7 @@ body.present .envunder{width:16%;left:9%;top:58%}
        </div>
       </div></div>
       <div class="wall" id="wall" aria-label="Mailboxes"></div>
+      <div class="cork" id="cork" aria-label="The cork board: postcards pinned up, the newest in the middle"><p class="cork-empty" id="corkEmpty">POSTCARDS GET PINNED HERE</p></div>
       <canvas id="birds"></canvas>
       <div class="wallview" id="wallView" hidden role="dialog" aria-label="The wall: every postcard sent to everyone">
         <div class="wv-head"><h3>THE WALL</h3><span id="wvCount"></span></div>
@@ -1025,7 +1056,7 @@ sizeScene(); sizeClouds();
 /* the bird: perched on the hill, or standing on the letter's corner watching it being written */
 let birdState = 'perch';
 const flock = [];
-const perchPos = () => [Math.round(SW * .12), Math.round(SH * .9 - BH)];
+const perchPos = () => [Math.round(SW * .05), Math.round(SH * .665 - BH) + 1];   // on the top of the cork board's frame
 function watchPos(){
   const sr = scene.getBoundingClientRect(), pr = $('rpaper').getBoundingClientRect(), k = SW / sr.width;
   return [Math.round((pr.right - sr.left) * k - BW - 14), Math.round((pr.top - sr.top) * k - BH + 2)];
@@ -1081,7 +1112,7 @@ function prepCard(l){   // a fresh card: the front up if it has a picture, other
 }
 function deliver(l){
   hideTutorial(); clearTimeout(idleTimer); wallInterrupt();
-  if (!shelf.includes(l)){ shelf.unshift(l); renderShelf(); if (!l.sample) saveShelf(); }   // saved the moment it arrives
+  if (!shelf.includes(l)){ l.pinned = false; shelf.unshift(l); renderShelf(); if (!l.sample) saveShelf(); }   // saved the moment it arrives; pinned up once the bird has brought it
   queue.push(l);
   if (live.on){ liveStop(true); $('rpaper').classList.remove('open'); $('envunder').classList.remove('show'); scene.classList.remove('writing'); }   // the real postcard takes over from the live hints
   if (!busy){ if (live.starting) live.starting.then(() => { if (!busy) next(); }); else next(); }
@@ -1103,6 +1134,7 @@ async function next(){
   rp.classList.add('open'); $('envunder').classList.add('show'); await sleep(550);
   clearTimeout(idleTimer);
   await replay(l);
+  await pinUp(l);
   busy = false; if (queue.length) next(); else armIdle();
 }
 function postmark(l){
@@ -1134,8 +1166,7 @@ async function replay(l){
   const front = l.strokes.filter(s => !s.side), back = l.strokes.filter(s => s.side);
   // the front draws itself, the card turns over, and the message writes itself
   if (front.length){ $('status').textContent = `${l.from}★ drew the front…`; await playStrokes(rCard, front, {skip: () => skipping, onFrame: nib(rcx)}); rcx.clearRect(0, 0, PW, PH); scratchLevel(0); }
-  if (back.length){
-    if (front.length){ if (!skipping) await sleep(650); setFace(true, !skipping); sfx.flip(); if (!skipping) await sleep(950); }
+  if (back.length && !front.length){   // the Mac shows the picture side; the message stays for the device (old message-only cards still show)
     $('status').textContent = `${l.from}★ wrote on the back…`;
     await playStrokes(rCardB, back, {skip: () => skipping, onFrame: nib(rcxB)}); rcxB.clearRect(0, 0, PW, PH);
   }
@@ -1147,7 +1178,7 @@ async function replay(l){
   scene.classList.remove('writing');
   await flyBird(watchPos(), perchPos(), 700, true); birdState = 'perch';
   $('replay').disabled = false; $('writeBack').disabled = false;
-  $('status').textContent = `Postcard from ${l.from}★, ${time(l.at)}. Press REPLY to answer it.`;
+  $('status').textContent = back.length && front.length ? `Postcard from ${l.from}★, ${time(l.at)}. The message is waiting on the pen device.` : `Postcard from ${l.from}★, ${time(l.at)}.`;
 }
 /* the ending: some of the ink lifts off the card as little birds, and the card fades but stays visible */
 async function inkTakesFlight(){
@@ -1167,7 +1198,50 @@ async function inkTakesFlight(){
   await sleep(2600);
 }
 function time(d){ return d.toLocaleTimeString([], {hour: 'numeric', minute: '2-digit'}); }
+/* ================= the cork board: postcards pinned up, the newest in the middle ================= */
+// only the newest card carries a notification (the yellow pin and NEW); the rest are just pinned up, and the oldest fall off
+const BOARD_MAX = 5, SLOT_X = [50, 30, 70, 12, 88];
+const hashOf = l => { let h = 7; for (const ch of String(+l.at) + l.from) h = (h * 31 + ch.charCodeAt(0)) | 0; return Math.abs(h); };
+const boardList = () => shelf.filter(l => l.pinned !== false).slice(0, BOARD_MAX);
+const isPrivate = l => !!(l.to && l.to !== '*');
+function renderBoard(drop){
+  const box = $('cork'); box.querySelectorAll('.cork-card').forEach(c => c.remove());
+  const list = boardList(); $('corkEmpty').hidden = list.length > 0;
+  list.forEach((l, i) => {
+    const h = hashOf(l), priv = isPrivate(l);
+    const b = el('button', 'cork-card' + (i === 0 ? ' new' : '') + (priv ? ' sealed' : '') + (l === drop ? ' drop' : ''));
+    b.type = 'button'; b.style.left = SLOT_X[i] + '%'; b.style.top = (52 + (h % 7) - 3) + '%'; b.style.zIndex = 20 - i;
+    b.style.setProperty('--r', ((h >> 4) % 11 - 5) + 'deg');
+    if (priv){   // sealed: an envelope with who it's for, never the picture
+      b.innerHTML = '<svg viewBox="0 0 100 70" preserveAspectRatio="none" aria-hidden="true"><path d="M2 3 L50 40 L98 3" fill="none" stroke="#1749A8" stroke-width="2.5"/><rect x="78" y="44" width="15" height="17" fill="none" stroke="#2F86EB" stroke-width="2"/></svg>';
+      b.appendChild(el('span', '', `for ${l.to}★`));
+      b.setAttribute('aria-label', `Sealed postcard from ${l.from} for ${l.to}, ${time(l.at)}`);
+    } else {
+      b.appendChild(thumbOf(l));
+      b.setAttribute('aria-label', `Postcard from ${l.from}, ${time(l.at)}. Play the front again`);
+    }
+    b.onclick = () => openPinned(l, b);
+    box.appendChild(b);
+  });
+}
+async function pinUp(l){   // the card goes off the big screen and is pinned to the board
+  $('rpaper').classList.remove('open'); $('envunder').classList.remove('show');
+  await sleep(300);
+  l.pinned = true; renderBoard(l); sfx.stamp();
+  await sleep(500);
+}
+function openPinned(l, card){
+  sfx.tap();
+  if (isPrivate(l) && !post.showPrivate){
+    $('status').textContent = `Sealed for ${l.to}★. ${l.to} reads it on the pen device.`;
+    card.classList.remove('shake'); void card.offsetWidth; card.classList.add('shake'); return;
+  }
+  if (busy) return; wallInterrupt(); busy = true; $('wait').hidden = true;
+  prepCard(l); $('rpaper').classList.add('open'); $('envunder').classList.add('show');
+  replay(l).then(async () => { $('rpaper').classList.remove('open'); $('envunder').classList.remove('show'); busy = false; armIdle(); });
+}
 function renderShelf(){
+  renderBoard();
   const ul = $('letters'); ul.textContent = '';
   for (const l of shelf){
     const li = document.createElement('li'), b = document.createElement('button');
@@ -1243,18 +1317,24 @@ function startIntro(){
   introVid.addEventListener('ended', endIntro);
   introVid.addEventListener('error', endIntro);
   const p = introVid.play();
-  if (p && p.catch) p.catch(() => {   // the browser wants a click before sound: show PLAY over the first frame
-    $('introPlay').hidden = false; $('introPlay').focus();
+  if (p && p.catch) p.catch(() => {   // the browser won't play sound before a click: play silently, and the sound comes in on the first click or key
+    introVid.muted = true; $('introSound').hidden = false; introVid.play().catch(endIntro);
   });
 }
-$('introPlay').addEventListener('click', () => { $('introPlay').hidden = true; introVid.play().catch(endIntro); });
+function introSoundOn(){
+  if (!introVid.muted) return false;
+  introVid.muted = false; introVid.volume = 0; $('introSound').hidden = true;
+  const t0 = performance.now(), up = () => { const k = Math.min(1, (performance.now() - t0) / 600); introVid.volume = k; if (k < 1 && introOn) requestAnimationFrame(up); };
+  requestAnimationFrame(up); return true;
+}
 $('introSkip').addEventListener('click', endIntro);
+intro.addEventListener('pointerdown', e => { if (!e.target.closest('#introSkip')) introSoundOn(); });
 addEventListener('keydown', e => {
   if (!introOn) return;
-  if (e.key === 'Escape' || e.key === 'Enter' || e.key === ' ' || e.key.toLowerCase() === 's'){
-    e.preventDefault(); e.stopImmediatePropagation();
-    if (!$('introPlay').hidden && e.key !== 'Escape' && e.key.toLowerCase() !== 's') $('introPlay').click(); else endIntro();
-  } else e.stopImmediatePropagation();
+  e.stopImmediatePropagation();
+  if (e.key === 'Escape' || e.key.toLowerCase() === 's'){ e.preventDefault(); endIntro(); }
+  else if (e.key === 'Enter' || e.key === ' '){ e.preventDefault(); if (!introSoundOn()) endIntro(); }   // first press: sound; second: skip
+  else introSoundOn();
 }, true);
 startIntro();
 
@@ -1412,10 +1492,10 @@ function cubbyOf(n){ return $('wall').querySelector(`[data-name="${CSS.escape(St
 /* the bird flies a sealed letter into someone's mailbox on the wall */
 async function toMailbox(l, from){
   addName(l.to); renderWall();
-  const box = cubbyOf(l.to);
+  const box = $('cork');
   const sr = scene.getBoundingClientRect(), k = SW / sr.width;
   let tx = Math.round(SW / 2 - 7), ty = Math.round(SH * .85);
-  if (box){ const r = box.getBoundingClientRect(); tx = Math.round((r.left + r.width / 2 - sr.left) * k - 7); ty = Math.round((r.top - sr.top) * k - 10); }
+  if (box){ const r = box.getBoundingClientRect(); tx = Math.round((r.left + r.width / 2 - sr.left) * k - 7); ty = Math.round((r.top + r.height * .35 - sr.top) * k - 10); }
   $('status').textContent = `${l.from}★ sent a postcard to ${l.to}★.`;
   const [fx0, fy0] = from || [-24, Math.round(SH * .2)];
   birdState = 'fly'; sfx.chirp(); $('wait').hidden = true; hideTutorial();
@@ -1426,7 +1506,7 @@ async function toMailbox(l, from){
   await anim(650, q => { bx.clearRect(0, 0, SW, SH); bx.drawImage(ENV[0], tx, Math.round(ty + q * 10)); const e = q * q;
     drawBird(flap(now()), Math.round(tx - 8 + (SW - tx + 30) * e), Math.round(ty - 19 - SH * .4 * e), false); });
   bx.clearRect(0, 0, SW, SH); birdState = 'perch'; sfx.open();
-  renderWall(); const nb = cubbyOf(l.to); if (nb){ nb.classList.remove('bump'); void nb.offsetWidth; nb.classList.add('bump'); }
+  l.pinned = true; renderBoard(l); sfx.stamp();
   if (!present() && same(l.to, name) && devView === 'home') showView('home');
 }
 
@@ -1514,10 +1594,10 @@ function webDeviceNotify(l){
 /* ================= tutorial: three steps, tap-through in the prototype, playing by itself on the Mac screen ================= */
 const present = () => document.body.classList.contains('present');
 const STEPS = () => [
-  {title: 'Make', text: present() ? 'Pick up the pen device, tap your name and who it\'s for. Write your message on the back, then FLIP and draw the front.'
-                                  : 'On the device on the left, tap your name and who it\'s for. Write your message on the back, then FLIP and draw the front. Your mouse or finger is the stylus.'},
-  {title: 'Send', text: 'Press SEND and a bluebird flies off with it: to EVERYONE on the big screen, or into one person\'s mailbox.'},
-  {title: 'Watch', text: 'Postcards to everyone come to life here: the front draws itself, then the card turns over and the message writes itself. Postcards to one person go into their mailbox below, sealed, for them to see on the device.'}
+  {title: 'Make', text: document.body.classList.contains('backup') && !present() ? 'On the device on the left, tap your name and who it\'s for. Write your message on the back, then FLIP and draw the front. Your mouse or finger is the stylus.'
+                                  : 'Pick up the pen device, tap your name and who it\'s for. Write your message on the back, then FLIP and draw the front.'},
+  {title: 'Send', text: 'Press SEND and a bluebird flies off with it, to EVERYONE or to one person.'},
+  {title: 'Watch', text: 'The picture side of each postcard draws itself here, then gets pinned to the cork board. The message stays on the pen device. Postcards to one person are pinned up sealed, for them to read on the device.'}
 ];
 let tutStep = 0, tutDone = null, tutTimer = null, tutOn = false;
 const tx = $('tutArt').getContext('2d'); tx.imageSmoothingEnabled = false;
@@ -1743,7 +1823,7 @@ function renderClothes(n, popLast){
 }
 function wallStart(){
   if (wall.on || busy || live.on || !wallList().length) return false;
-  wall.on = true; wall.i = 0; hideTutorial(); $('wait').hidden = true; $('clothes').hidden = false; renderClothes(0); wallStep();
+  wall.on = true; wall.i = 0; hideTutorial(); $('wait').hidden = true; wallStep();
   return true;
 }
 function wallInterrupt(){ if (!wall.on) return; wall.on = false; clearTimeout(wall.timer); skipping = true; $('clothes').hidden = true; }
@@ -1765,7 +1845,7 @@ async function wallStep(){
   $('rpaper').classList.remove('open'); $('envunder').classList.remove('show');
   busy = false;
   if (!wall.on){ $('clothes').hidden = true; if (queue.length) next(); return; }
-  wall.i++; renderClothes(wall.i, true); sfx.stamp();
+  wall.i++;
   $('status').textContent = `The wall: ${wall.i} of ${list.length} postcard${list.length > 1 ? 's' : ''} sent to everyone. Press V to see them all.`;
   if (queue.length){ wallInterrupt(); next(); return; }
   wall.timer = setTimeout(wallStep, 2200);
@@ -1811,6 +1891,7 @@ $('wvPoster').onclick = async () => {
 
 /* ================= presentation mode (#present): only the Mac screen, full screen ================= */
 function applyMode(){
+  document.body.classList.toggle('backup', location.hash === '#backup' || backupMode);
   const on = location.hash === '#present';
   document.body.classList.toggle('present', on); $('pbar').hidden = !on;
   if (on){
@@ -1825,6 +1906,7 @@ $('pConnect').onclick = () => { connectDevice().then(() => {}); };
 $('pFull').onclick = () => { const d = document.documentElement; (document.fullscreenElement ? document.exitFullscreen() : d.requestFullscreen && d.requestFullscreen()).catch?.(() => {}); };
 addEventListener('hashchange', applyMode);
 
+let backupMode = false;   // Shift+B (or #backup): this page's copy of the device, only for a demo without the hardware
 /* ================= backup keys for the demo =================
    D  deliver the most recent saved letter (or the sample) if the device misbehaves
    R  replay the letter on screen      T  show the how-to      F  full screen
@@ -1832,6 +1914,7 @@ addEventListener('hashchange', applyMode);
 addEventListener('keydown', e => {
   if (e.target.closest && e.target.closest('input,textarea') || e.metaKey || e.ctrlKey || e.altKey || !$('reply').hidden) return;
   const k = e.key.toLowerCase(); audio();
+  if (e.key === 'B' && e.shiftKey){ backupMode = !backupMode; applyMode(); $('status').textContent = backupMode ? 'Backup: the device copy is on this page (Shift+B to hide it).' : 'The pen device is the only way to make postcards.'; return; }
   if (k === 'd'){ const saved = shelf.find(l => !l.sample); deliver(saved ? {...saved, at: new Date(), sample: true} : sampleLetter()); }
   else if (k === 'r') $('replay').click();
   else if (k === 't') showTutorial(present());
