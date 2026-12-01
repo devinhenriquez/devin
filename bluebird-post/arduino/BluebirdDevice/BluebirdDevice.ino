@@ -149,7 +149,7 @@ const char* ICON_UNDO[8]  = {"..#.....", ".##.....", "#######.", ".##....#", "..
 const char* ICON_SEND[8]  = {"...##...", "..####..", ".######.", "########", "...##...", "...##...", "...##...", "........"};
 const char* ICON_CLEAR[8] = {".######.", "########", ".#....#.", ".#.#.##.", ".#.#.##.", ".#.#.##.", ".#....#.", ".######."};
 const char* ICON_HOME[8]  = {"...##...", "..####..", ".######.", "########", ".##..##.", ".##..##.", ".##..##.", ".######."};
-uint16_t birdUp[21][24], birdDown[21][24], env[12][14];
+uint16_t birdUp[42][48], birdDown[42][48], env[12][14];
 const uint16_t CLEAR_PX = 0x0001;
 
 void drawIcon(const char* rows[8], int x, int y, int s, uint16_t col) {
@@ -175,12 +175,98 @@ bool inPoly(float px, float py, const float (*p)[2], int n) {
   return in;
 }
 float sqf(float v) { return v * v; }
-// the bird: the solid pixel silhouette from the Bluebird SVGs (poses 1-up and 5-down), at half size
-const char* BIRD_UP[21] = {".....###................", ".....###................", "....#####...............", "...#######..............", "....#######.............", "...#########....#.....#.", "....########...###..###.", "...#########..########..", ".....########.########..", ".....################...", ".....###############....", "......############......", ".......#########........", ".........####...........", "........####............", ".......######...........", ".......######...........", "......#######...........", ".....#######............", ".....#######............", ".......###.............."};
-const char* BIRD_DOWN[21] = {"........................", "........................", "........................", "........................", "........................", "................#.......", "...............###......", "..............######....", "..............###.......", "............####........", "...........#####........", "........##########......", ".....###############....", "...##################...", "..##########...#######..", "..###########...#######.", "....#.#######.....#.#...", "......#######...........", ".....#######............", ".....#######............", ".......###.............."};
-void makeBird(uint16_t (&g)[21][24], bool up) {
+// the bird (new design): 48 x 42 pixels, wings up and wings down, drawn at half the old pixel size so it
+// takes the same room on screen. o outline, d dark blue, w wing blue, s light chest, y beak, . see-through
+const char* BIRD_UP[42] = {
+  "...........ooo..................................",
+  "...........owdoo................................",
+  "...........owwdo................................",
+  ".........oodwwwdo...............................",
+  ".........owwdwwwdo..............................",
+  ".........owwwdwwwdo.............................",
+  ".......oowdwwwdwwwdo............................",
+  ".......owwwdwwwdwwwo............................",
+  "........owwwdwwwdwwwo...........................",
+  ".........owwwdwwwdwwwo..........................",
+  ".......oowdwwwdwwwdwwwo.........................",
+  ".......owwwdwwwdwwwdwwo.........oo..........ooo.",
+  "........owwwdwwwdwwwdwo.......ooddo......oooddo.",
+  "........odwwwdwwwdwwwdwo.....odddddoo..yodddoo..",
+  ".......owwdwwwdwwwdwwwdo.....ossssdddooyyddo....",
+  ".......oowwdwwwdwwwdwwwo.....osssssssddddddo....",
+  ".........owwdwwwdwwwdwwwo...odsssssdddddddoo....",
+  "..........owwdwwwdwwwdwwo...ossssddddddddo......",
+  "..........owwwdwwwdwwwdwwooodssssdddddddo.......",
+  "..........odwwwdwwwdwwwddsssssssddddddddo.......",
+  "..........ooowwwdwwwdwwddsssssssdddddoooo.......",
+  ".............owwwdwwwddddsssssssddddo...........",
+  ".............odwwwdddddddsssssssssddo...........",
+  ".............owddddddddddssssssdoooo............",
+  ".............owddddddddddddddooo................",
+  "..............oooodddddddddoo...................",
+  "..................odddddddo.....................",
+  "..................odddddoo......................",
+  ".................odddddo........................",
+  "................oddddddo........................",
+  "...............oddddddddo.......................",
+  "..............odddddddddo.......................",
+  "..............odddddddddo.......................",
+  ".............oddddddddddo.......................",
+  "............odddddddddddo.......................",
+  "............odddddddddddo.......................",
+  "...........oddddddddddddo.......................",
+  "...........odddddddddddo........................",
+  "...........odwwdwwdwwdoo........................",
+  "...........ooowdwwdwwo..........................",
+  "..............odwodwo...........................",
+  "...............oo.oo............................"};
+const char* BIRD_DOWN[42] = {
+  "................................................",
+  "................................................",
+  "................................................",
+  "................................................",
+  "................................................",
+  "................................................",
+  "................................................",
+  "................................................",
+  "................................................",
+  "................................................",
+  "................................................",
+  "................................oo..............",
+  "..............................ooddo.............",
+  ".............................odddddoo..y........",
+  ".............................ossssdddooyy.......",
+  ".............................ossssdoo...........",
+  "............................odssdoo.............",
+  "............................ossso...............",
+  "..........................oodssdo...............",
+  "........................oodsssso................",
+  ".......................odsssssso................",
+  ".....................ooddsssssso................",
+  "..................oooddddssssssdoo..............",
+  "...............ooodddddddssssssssdooo...........",
+  "............oooddddddddddddddddddddddo..........",
+  ".........ooowdwdddddddddddddddddddddddoo........",
+  ".......oowdwwwdwwwddddddddowddddddddddddo.......",
+  "......odwwwdwwwdwwddddddoo.ooodddddddddddo......",
+  "....oowwdwwwdwwwdddddddo......odddddddddddo.....",
+  "...owdwwwdwwwdwwdddddddo.......odddddddddddo....",
+  "...owwdwwwdwwwddddddddddo......oooodddddddddo...",
+  "....ooodwwwowwddddddddddo..........oddooddooo...",
+  ".......oooo.owddddddddddo...........oo..oo......",
+  ".............oddddddddddo.......................",
+  "............odddddddddddo.......................",
+  "............odddddddddddo.......................",
+  "...........oddddddddddddo.......................",
+  "...........odddddddddddo........................",
+  "...........odwwdwwdwwdoo........................",
+  "...........ooowdwwdwwo..........................",
+  "..............odwodwo...........................",
+  "...............oo.oo............................"};
+uint16_t birdColor(char c) { return c == 'o' ? INK : c == 'd' ? DEEP : c == 'w' ? WING : c == 's' ? SKY : c == 'y' ? BEAK : CLEAR_PX; }
+void makeBird(uint16_t (&g)[42][48], bool up) {
   const char** rows = up ? BIRD_UP : BIRD_DOWN;
-  for (int y = 0; y < 21; y++) for (int x = 0; x < 24; x++) g[y][x] = rows[y][x] == '#' ? DEEP : CLEAR_PX;
+  for (int y = 0; y < 42; y++) for (int x = 0; x < 48; x++) g[y][x] = birdColor(rows[y][x]);
 }
 void makeEnvelope() {
   for (int y = 0; y < 12; y++) for (int x = 0; x < 14; x++) env[y][x] = CLEAR_PX;
@@ -765,10 +851,11 @@ float easeOut3(float k) { return 1 - (1 - k) * (1 - k) * (1 - k); }
 float easeInOut(float k) { return k < .5f ? 2 * k * k : 1 - (-2 * k + 2) * (-2 * k + 2) / 2; }
 // the bird at any size (sx, sy = screen pixels per bird pixel), top-left at x, y
 void drawBirdF(bool up, int x, int y, float sx, float sy) {
-  uint16_t (&g)[21][24] = up ? birdUp : birdDown;
-  for (int r = 0; r < 21; r++) {
+  uint16_t (&g)[42][48] = up ? birdUp : birdDown;
+  sx /= 2; sy /= 2;   // sx, sy are per old (24 x 21) bird pixel; the new bird has twice as many
+  for (int r = 0; r < 42; r++) {
     int y0 = y + (int)lroundf(r * sy), y1 = y + (int)lroundf((r + 1) * sy); if (y1 <= y0) continue;
-    for (int c = 0; c < 24; c++) {
+    for (int c = 0; c < 48; c++) {
       if (g[r][c] == CLEAR_PX) continue;
       int x0 = x + (int)lroundf(c * sx), x1 = x + (int)lroundf((c + 1) * sx);
       if (x1 > x0) tft.fillRect(x0, y0, x1 - x0, y1 - y0, g[r][c]);
@@ -923,7 +1010,7 @@ void paintSky(lgfx::LovyanGFX& g, int ox, int oy, int w, int h, float t) {
     bool mirror = !bn.right; if (bn.sq < 0) mirror = !mirror;
     lgfx::LGFX_Sprite& sp = birdSpr[(bn.up ? 0 : 1) + (mirror ? 2 : 0)];
     sp.pushRotateZoom(&g, (float)(lroundf(bn.x) - ox), (float)(lroundf(bn.y) - oy),   // whole pixels, so every piece of the screen agrees
-                     birdAngle(), BIRD_S * std::max(.2f, fabsf(bn.sq)), BIRD_S, CLEAR_PX);
+                     birdAngle(), BIRD_S / 2.0f * std::max(.2f, fabsf(bn.sq)), BIRD_S / 2.0f, CLEAR_PX);   // the new bird has twice the pixels
     if (bn.bubble) {   // a thought bubble: an empty postcard, and dots that tick while it waits
       int ax = (int)bn.x + 44 - ox, ay = (int)bn.y - 28 - oy, bx = ax + 18, by = ay - 50;
       g.fillCircle(ax, ay, 3, PAPER); g.drawCircle(ax, ay, 3, DEEP); g.fillCircle(ax + 10, ay - 10, 5, PAPER); g.drawCircle(ax + 10, ay - 10, 5, DEEP);
@@ -966,10 +1053,10 @@ void makeSky() {
   STREAK = tft.color565(0xA9, 0xCC, 0xF5);
   canvas.setColorDepth(16); canvasOk = SKY_CANVAS && canvas.createSprite(160, 112) != nullptr;   // about 35 KB; without it the sky still shows, just with less motion
   for (int i = 0; i < 4; i++) {
-    birdSpr[i].setColorDepth(16); birdSpr[i].createSprite(24, 21); birdSpr[i].fillScreen(CLEAR_PX);
+    birdSpr[i].setColorDepth(16); birdSpr[i].createSprite(48, 42); birdSpr[i].fillScreen(CLEAR_PX);
     const char** rows = (i % 2 == 0) ? BIRD_UP : BIRD_DOWN;
-    for (int y = 0; y < 21; y++) for (int x = 0; x < 24; x++) if (rows[y][i >= 2 ? 23 - x : x] == '#') birdSpr[i].drawPixel(x, y, INK);   // the darkest blue, so it stands out on the sky
-    birdSpr[i].setPivot(12, 10.5f);
+    for (int y = 0; y < 42; y++) for (int x = 0; x < 48; x++) { uint16_t c = birdColor(rows[y][i >= 2 ? 47 - x : x]); if (c != CLEAR_PX) birdSpr[i].drawPixel(x, y, c); }
+    birdSpr[i].setPivot(24, 21);
   }
 }
 void skyStart() {
@@ -1006,7 +1093,7 @@ void homeSkyTick() {
 }
 
 // ----- 3. a postcard arrives: the bird flies in with an envelope, drops it, and the NEW tag pops -----
-void drawCarry(bool up, int x, int y, int S) { drawSprite(env, x + 5 * S, y + 13 * S, S); if (up) drawSprite(birdUp, x, y, S); else drawSprite(birdDown, x, y, S); }
+void drawCarry(bool up, int x, int y, int S) { drawSprite(env, x + 5 * S, y + 13 * S, S); drawBirdF(up, x, y, S, S); }
 void arrivalAnimation(const std::string& from) {
   const int S = 3, BW = 24 * S, BH = 21 * S + 4 * S + 12 * S;   // the bird plus the envelope under it
   char h[40]; snprintf(h, sizeof h, "A postcard from %s*!", from.c_str());
@@ -1030,7 +1117,7 @@ void arrivalAnimation(const std::string& from) {
     int drop = k < .35f ? (int)(10 * k / .35f) : (int)(10 - 6 * sinf((k - .35f) / .65f * PI) * (1 - k));
     tft.startWrite(); tft.fillRect(prev.x, prev.y, prev.w, prev.h, SCREEN); tft.fillRect(ex - 2, ey - 2, 14 * S + 4, 12 * S + 16, SCREEN);
     drawSprite(env, ex, ey + drop, S);
-    if (wingsUp()) drawSprite(birdUp, bx, by, S); else drawSprite(birdDown, bx, by, S);
+    drawBirdF(wingsUp(), bx, by, S, S);
     tft.endWrite(); prev = Rc{bx, by, 24 * S, 21 * S};
     if (k >= 1) break; frameWait(next, false);
   }
@@ -1069,7 +1156,7 @@ void sendAnimation() {
     int x = (int)(PX - 80 + (tx - PX + 80) * e), y = (int)(PY + 10 + (ty - PY - 10) * e - sinf(e * PI) * 20);
     tft.startWrite(); if (prev.w) tft.fillRect(prev.x, prev.y, prev.w, prev.h, SCREEN);
     drawSprite(env, ex, ey, S);
-    if (wingsUp()) drawSprite(birdUp, x, y, S); else drawSprite(birdDown, x, y, S);
+    drawBirdF(wingsUp(), x, y, S, S);
     tft.endWrite(); prev = Rc{x, y, BW, BH};
     if (k >= 1) break; frameWait(next, false);
   }
