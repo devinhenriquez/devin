@@ -37,6 +37,26 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--beak);outline-o
   padding:calc(env(safe-area-inset-top,0px) + max(24px,9vh)) max(16px,env(safe-area-inset-right,0px)) calc(env(safe-area-inset-bottom,0px) + 24px) max(16px,env(safe-area-inset-left,0px));
   transition:opacity .5s, visibility .5s}
 #title.gone{opacity:0;visibility:hidden}
+/* the sky title: the last frame of the intro film, with its clouds still drifting (a 16:9 stage that covers the window, like the film) */
+.skystage{position:absolute;overflow:hidden;display:none}
+#title.sky .skystage{display:block}
+#title.sky #clouds{display:none}
+.skystage img{position:absolute;display:block;max-width:none;user-select:none;pointer-events:none}
+.sky-bg{inset:0;width:100%;height:100%}
+#title.sky .title-card{position:absolute;transform:translate(-50%,-50%);max-width:none}
+#title.sky .wordmark{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}   /* the film's title is in the picture; this stays for screen readers */
+#title.sky.fresh .title-card{animation:startIn .6s .2s both}
+@keyframes startIn{from{opacity:0;translate:0 10px}}
+/* ---------- the intro film ---------- */
+#intro{position:fixed;inset:0;z-index:70;background:#3F93EE;transition:opacity .45s, visibility .45s}
+#intro.done{opacity:0;visibility:hidden}
+#intro video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+#introPlay{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%)}
+#introSkip{position:absolute;right:calc(max(16px,env(safe-area-inset-right,0px)) + 8px);bottom:calc(env(safe-area-inset-bottom,0px) + 24px);
+  font-family:var(--display);font-weight:700;font-size:16px;letter-spacing:.08em;color:var(--deep);background:rgba(255,255,255,.85);
+  border:3px solid var(--deep);box-shadow:3px 3px 0 var(--deep);padding:8px 16px;cursor:pointer}
+#introSkip:hover{background:var(--paper)}
+#introSkip:focus-visible,#introPlay:focus-visible{outline:3px solid var(--beak);outline-offset:3px}
 #clouds{position:absolute;inset:0;width:100%;height:100%;image-rendering:pixelated}
 .title-card{position:relative;display:flex;flex-direction:column;align-items:center;gap:clamp(14px,3vh,26px);text-align:center;color:var(--paper);max-width:32rem}
 .wordmark{font-family:var(--display);font-weight:700;font-size:clamp(34px,8.4vw,92px);line-height:1;margin:0;letter-spacing:.02em;white-space:nowrap;text-transform:uppercase;
@@ -293,8 +313,20 @@ body.present .envunder{width:16%;left:9%;top:58%}
   <canvas id="bootC"></canvas>
 </div>
 
-<div id="title">
+<div id="intro" hidden>
+  <video id="introVid" src="intro/intro.mp4" playsinline preload="auto"></video>
+  <button class="big" id="introPlay" type="button" hidden>▶ PLAY</button>
+  <button id="introSkip" type="button">SKIP ▸▸</button>
+</div>
+
+<div id="title" class="sky">
   <canvas id="clouds"></canvas>
+  <div class="skystage" id="skyStage" aria-hidden="true">
+    <img class="sky-bg" src="intro/title-bg.jpg" alt="">
+    <img class="sky-cloud" src="intro/cloud-1.png" alt="">
+    <img class="sky-cloud" src="intro/cloud-2.png" alt="">
+    <img class="sky-cloud" src="intro/cloud-3.png" alt="">
+  </div>
   <div class="title-card">
     <h2 class="wordmark">Bluebird Post</h2>
     <form class="namebox" id="startForm">
@@ -1171,6 +1203,61 @@ function sampleLetter(){   // a first postcard, so the Mac has something to show
   return {from: 'Bluebird', to: '*', strokes, at: new Date(), sample: true};
 }
 
+/* ================= the sky title: the intro's last frame, clouds still drifting ================= */
+// positions and speeds measured from the film's last second (in the film's 1920 x 1080 pixels), so the
+// live clouds carry on exactly where the film leaves them
+const SKY = [{x: 361, y: 31, w: 348, v: 115}, {x: 4, y: 598, w: 277, v: 52}, {x: 439, y: 828, w: 303, v: 88}];
+const skyStage = $('skyStage'), skyImgs = [...skyStage.querySelectorAll('.sky-cloud')];
+SKY.forEach((c, i) => { c.x0 = c.x; c.el = skyImgs[i]; });
+skyStage.querySelector('.sky-bg').addEventListener('error', () => $('title').classList.remove('sky'));   // no picture: fall back to the cliff title
+function sizeSkyStage(){
+  const w = Math.max(innerWidth, innerHeight * 16 / 9), h = w * 9 / 16, l = (innerWidth - w) / 2, t = (innerHeight - h) / 2;
+  Object.assign(skyStage.style, {width: w + 'px', height: h + 'px', left: l + 'px', top: t + 'px'});
+  const card = document.querySelector('#title .title-card');
+  card.style.left = innerWidth / 2 + 'px'; card.style.top = Math.min(innerHeight - 70, t + h * .815) + 'px';   // START under the title, clear of the low cloud
+  for (const c of SKY){ c.el.style.top = c.y / 10.8 + '%'; c.el.style.width = c.w / 19.2 + '%'; c.el.style.left = c.x / 19.2 + '%'; }
+}
+function skyTick(dt){
+  for (const c of SKY){
+    c.x += c.v * dt * (reduce ? 0 : 1);
+    if (c.x > 1940) c.x = -c.w - 20 - Math.random() * 120;
+    c.el.style.left = c.x / 19.2 + '%';
+  }
+}
+addEventListener('resize', sizeSkyStage); sizeSkyStage();
+
+/* ================= the intro film: plays first, SKIP on the side, then the sky title ================= */
+const intro = $('intro'), introVid = $('introVid');
+let introOn = false;
+function endIntro(){
+  if (!introOn) return; introOn = false;
+  introVid.pause();
+  SKY.forEach(c => c.x = c.x0);   // back to where the film ends, so the live clouds pick up from its last frame
+  $('title').classList.add('fresh');
+  intro.classList.add('done'); setTimeout(() => { intro.hidden = true; }, 500);
+  $('startForm').querySelector('button').focus({preventScroll: true});
+}
+function startIntro(){
+  if (location.hash === '#present' || location.hash === '#nointro' || reduce) return;
+  intro.hidden = false; introOn = true;
+  introVid.addEventListener('ended', endIntro);
+  introVid.addEventListener('error', endIntro);
+  const p = introVid.play();
+  if (p && p.catch) p.catch(() => {   // the browser wants a click before sound: show PLAY over the first frame
+    $('introPlay').hidden = false; $('introPlay').focus();
+  });
+}
+$('introPlay').addEventListener('click', () => { $('introPlay').hidden = true; introVid.play().catch(endIntro); });
+$('introSkip').addEventListener('click', endIntro);
+addEventListener('keydown', e => {
+  if (!introOn) return;
+  if (e.key === 'Escape' || e.key === 'Enter' || e.key === ' ' || e.key.toLowerCase() === 's'){
+    e.preventDefault(); e.stopImmediatePropagation();
+    if (!$('introPlay').hidden && e.key !== 'Escape' && e.key.toLowerCase() !== 's') $('introPlay').click(); else endIntro();
+  } else e.stopImmediatePropagation();
+}, true);
+startIntro();
+
 /* ================= title screen ================= */
 $('startForm').addEventListener('submit', e => {
   e.preventDefault(); audio(); sfx.send();
@@ -1808,14 +1895,14 @@ $('logo').onclick = () => { audio(); boot(); };
 addEventListener('pointerdown', () => { if (ac && ac.state === 'suspended') ac.resume().catch(() => {}); }, true);
 audio();   // sound starts if the browser allows it; the chime plays on replays either way
 loadShelf(); renderShelf(); loadNames(); for (const l of shelf){ addName(l.from); if (l.to && l.to !== '*') addName(l.to); } renderWall();
-boot();
+if (!introOn) boot(); else $('boot').hidden = true;   // the intro film replaces the start-up animation when it plays
 applyMode();
 
 /* ================= main loop ================= */
 let last = now();
 (function loop(){
   const t = now(), dt = Math.min(.05, (t - last) / 1000); last = t;
-  if (!$('title').classList.contains('gone') || now() / 1000 - titleFx.fly < .9) drawTitle(dt);
+  if (!$('title').classList.contains('gone') || now() / 1000 - titleFx.fly < .9){ if ($('title').classList.contains('sky')) skyTick(dt); else drawTitle(dt); }
   drawSky(dt); drawIdleBird();
   requestAnimationFrame(loop);
 })();
