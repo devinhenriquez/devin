@@ -203,6 +203,9 @@ body:not(.backup) #writeBack{display:none}
 .cork-card.empty{animation:envDrop .7s ease-in forwards}
 @keyframes envDrop{to{transform:translate(-50%,60%) rotate(-14deg);opacity:0}}
 .cork-card.shake{animation:pinShake .45s}
+.cork-card.waiting{animation:waitWiggle 1.1s ease-in-out infinite}
+.cork-card.waiting::before{content:"• • •";width:auto;height:auto;top:-13%;padding:0 5px;font:700 clamp(8px,1.2cqw,14px)/1.3 var(--display);color:var(--ink)}
+@keyframes waitWiggle{0%,100%{transform:translate(-50%,0) rotate(calc(var(--r,0deg) - 3deg))}50%{transform:translate(-50%,0) rotate(calc(var(--r,0deg) + 3deg))}}
 @keyframes pinShake{25%{transform:translate(-50%,0) rotate(calc(var(--r,0deg) + 6deg))}75%{transform:translate(-50%,0) rotate(calc(var(--r,0deg) - 6deg))}}
 .scene.writing .cork-card{opacity:.45}
 .scene.has-board .hush{display:none}   /* the sky stays bright while a postcard draws itself; only the wire fades */
@@ -590,7 +593,8 @@ const sfx = {
   done: () => { tone(784, 784, .08); tone(1046, 1046, .16, 'square', .06, .09); },
   flip: () => { tone(600, 300, .12, 'triangle', .06); tone(300, 700, .16, 'triangle', .05, .14); },   // the card turning over
   pour: () => { tone(330, 660, .22, 'triangle', .07); tone(440, 880, .18, 'triangle', .05, .08); },   // a fill spreading
-  stamp: () => { tone(160, 90, .07, 'square', .09); tone(1200, 1200, .03, 'square', .03, .05); }          // a little thunk
+  stamp: () => { tone(160, 90, .07, 'square', .09); tone(1200, 1200, .03, 'square', .03, .05); },         // a little thunk
+  clip: () => { tone(2400, 1800, .025, 'square', .05); tone(1500, 1100, .03, 'square', .05, .06); tone(220, 140, .06, 'triangle', .06, .05); }   // a clothes-peg snap
 };
 function scratchLevel(v){ if (scratch && ac) scratch.gain.setTargetAtTime(soundOn ? v : 0, ac.currentTime, .03); }
 $('sound').onclick = () => { soundOn = !soundOn; $('sound').setAttribute('aria-pressed', soundOn); $('sound').textContent = soundOn ? 'SOUND ON' : 'SOUND OFF'; if (!soundOn) scratchLevel(0); };
@@ -1262,6 +1266,14 @@ function makeRoom(){
   $('corkEmpty').hidden = true;
   return sleep(reduce ? 0 : 700);
 }
+// the postcards slide back along the wire to their places (after an envelope that never got its postcard drops off)
+function slideBack(){
+  const list = boardList(), cards = [...$('cork').querySelectorAll('.cork-card')];
+  if (cards.length !== list.length || cards.some(c => !list.includes(c._letter))){ renderBoard(); return; }
+  cards.forEach(c => { const i = list.indexOf(c._letter); placeOnWire(c, i); c.classList.toggle('new', i === 0); c.style.zIndex = 20 - i;
+    c.classList.remove('slide'); void c.offsetWidth; c.classList.add('slide'); });
+  $('corkEmpty').hidden = list.length > 0;
+}
 // pushed up on the pen device: the envelope comes up from the bottom of the screen and snaps onto the front of
 // the wire (the postcards slide along to make room); the bird hops to see it. Returns the envelope on the wire.
 let pendingEnv = null, rising = null;
@@ -1276,7 +1288,7 @@ async function riseOnto(from, to){
     await b.animate([{transform: `translate(-50%, ${dy}px) rotate(10deg)`}, {transform: 'translate(-50%, -6%) rotate(-12deg)', offset: .75}, {transform: 'translate(-50%, 0) rotate(-5deg)'}],
       {duration: 620, easing: 'cubic-bezier(.25,.8,.35,1)'}).finished.catch(() => {});
   }
-  b.classList.add('drop'); sfx.stamp(); birdHopUntil = now() + 700;
+  b.classList.add('drop'); sfx.clip(); birdHopUntil = now() + 700;
   await room;
   return b;
 }
@@ -1287,13 +1299,20 @@ function sendRise(j){
   if (live.on){ liveStop(true); $('rpaper').classList.remove('open'); $('envunder').classList.remove('show'); scene.classList.remove('writing'); }
   rising = riseOnto(String(j.from || ''), String(j.to || '*')).then(b => {
     pendingEnv = b; rising = null;
-    setTimeout(() => { if (pendingEnv === b){ pendingEnv = null; b.classList.add('fall'); setTimeout(() => b.remove(), 900); } }, 12000);   // nothing came
+    $('status').textContent = 'The postcard is on its way…';
+    setTimeout(() => { if (pendingEnv === b){ b.classList.remove('drop'); b.classList.add('waiting'); } }, 1000);   // still coming: it wiggles on its clip
+    setTimeout(() => { if (pendingEnv === b){   // nothing came: say so, and it drops off
+      pendingEnv = null; b.classList.remove('waiting'); b.classList.add('fall');
+      setTimeout(() => { b.remove(); if (!busy && !rising && !pendingEnv) slideBack(); }, 900);
+      $('status').textContent = "That postcard didn't come through. Try sending it again from the pen device.";
+    } }, 12000);
   });
 }
 async function envelopeFor(l){   // the envelope on the wire for this postcard: the one already hung, or it comes up now
   if (rising) await rising;
   const b = pendingEnv; pendingEnv = null;
-  return b || riseOnto(l.from, l.to || '*');
+  if (b){ b.classList.remove('waiting'); return b; }
+  return riseOnto(l.from, l.to || '*');
 }
 // the postcard grows out of the envelope on the wire (and later shrinks back into the same spot)
 function cardFromTo(el0, toBig){
@@ -1323,8 +1342,20 @@ function openPinned(l, card){
     card.classList.remove('shake'); void card.offsetWidth; card.classList.add('shake'); return;
   }
   if (busy) return; wallInterrupt(); busy = true; $('wait').hidden = true;
-  prepCard(l); $('rpaper').classList.add('open'); $('envunder').classList.add('show');
-  replay(l).then(async () => { $('rpaper').classList.remove('open'); $('envunder').classList.remove('show'); busy = false; armIdle(); });
+  prepCard(l); openFrom(card).then(() => replay(l)).then(() => closeInto(card)).then(() => { busy = false; armIdle(); });
+}
+// a postcard on the wire grows out of its spot into the big card, and later shrinks back into it
+const wireCardOf = l => [...$('cork').querySelectorAll('.cork-card')].find(c => c._letter === l) || null;
+async function openFrom(card){
+  const rp = $('rpaper'); rp.classList.add('open'); $('envunder').classList.remove('show');
+  if (card && card.isConnected){ card.style.visibility = 'hidden'; await cardFromTo(card, true); }
+  else await sleep(550);
+}
+async function closeInto(card){
+  const rp = $('rpaper'), an = card && card.isConnected ? await cardFromTo(card, false) : null;
+  rp.style.transition = an ? 'none' : ''; rp.classList.remove('open'); $('envunder').classList.remove('show');
+  if (an){ an.cancel(); void rp.offsetWidth; rp.style.transition = ''; }
+  if (card){ card.style.visibility = ''; card.classList.remove('drop'); void card.offsetWidth; card.classList.add('drop'); }
 }
 function renderShelf(keepWire){
   if (!keepWire && !pendingEnv && !rising) renderBoard();   // never while an envelope is going up onto the wire
@@ -1929,10 +1960,10 @@ async function wallStep(){
   if (busy || live.on || queue.length){ wallInterrupt(); return; }
   const l = list[wall.i];
   busy = true; $('replay').disabled = true; $('writeBack').disabled = true;
-  prepCard(l); $('rpaper').classList.add('open'); $('envunder').classList.add('show');
-  await sleep(550);
+  const card = wireCardOf(l);
+  prepCard(l); await openFrom(card);
   if (wall.on) await replay(l);
-  $('rpaper').classList.remove('open'); $('envunder').classList.remove('show');
+  await closeInto(card);
   busy = false;
   if (!wall.on){ $('clothes').hidden = true; if (queue.length) next(); return; }
   wall.i++;
@@ -1949,7 +1980,7 @@ function openWallView(){
   list.forEach((l, i) => {
     const b = el('button', 'wv-card'); b.type = 'button'; b.setAttribute('aria-label', `Postcard from ${l.from}, ${time(l.at)}. Play it again`);
     const t = thumbOf(l); t.style.setProperty('--r', `${tilt(i) / 2}deg`); b.append(t, `from ${l.from}★ · ${time(l.at)}`);
-    b.onclick = () => { if (busy) return; closeWallView(); wallInterrupt(); busy = true; prepCard(l); $('rpaper').classList.add('open'); $('envunder').classList.add('show'); $('wait').hidden = true; replay(l).then(() => { busy = false; armIdle(); }); };
+    b.onclick = () => { if (busy) return; closeWallView(); wallInterrupt(); busy = true; const card = wireCardOf(l); prepCard(l); $('wait').hidden = true; openFrom(card).then(() => replay(l)).then(() => closeInto(card)).then(() => { busy = false; armIdle(); }); };
     grid.appendChild(b);
   });
   $('wvPoster').disabled = !list.length; $('wallView').hidden = false; sfx.open();

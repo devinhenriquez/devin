@@ -418,8 +418,11 @@ void drawBackDecor(bool withName) {
   for (int y = 76; y <= 244; y += 42) tft.fillRect(PX + 12, PY + y, 212, 2, LINEC);   // five wide lines: write big
   if (withName && !addrTo.empty()) {   // addressed like a real postcard, so it's clear who gets it
     std::string n = addrTo == "*" ? std::string("Everyone") : addrTo;
-    text("TO", PX + 252, PY + 124, SKY, &fonts::Font2, textdatum_t::middle_left);
-    text(n.c_str(), PX + 252, PY + 146, INK, n.size() <= 7 ? &fonts::Font4 : &fonts::Font2, textdatum_t::middle_left);
+    text("TO", PX + 250, PY + 136, SKY, &fonts::Font2, textdatum_t::middle_left);
+    // the name as big as fits the address lines (up to 1.6x the big font)
+    tft.setFont(&fonts::Font4); float sc = std::min(1.6f, 92.0f / std::max(1, (int)tft.textWidth(n.c_str())));
+    tft.setTextSize(std::max(.6f, sc)); tft.setTextColor(INK); tft.setTextDatum(textdatum_t::middle_left);
+    tft.drawString(n.c_str(), PX + 270, PY + 128); tft.setTextSize(1);
   }
   tft.fillRect(PX + 236, PY + 34, 2, 216, LINEC);
   for (int y = 150; y <= 214; y += 32) tft.fillRect(PX + 250, PY + y, 114, 2, LINEC);
@@ -432,7 +435,7 @@ void paintRect(int x0, int y0, int x1, int y1, uint8_t c) {
   for (int y = y0; y <= y1; y++) for (int x = x0; x <= x1; x++) cset(x, y, c);
   tft.fillRect(PX + x0, PY + y0, x1 - x0 + 1, y1 - y0 + 1, PAL[c]);
   if (onBack && c == 0) {   // erasing keeps the printed lines (and the name, only if the eraser touched it)
-    const bool name = x1 >= 248 && x0 <= 370 && y1 >= 110 && y0 <= 162;
+    const bool name = x1 >= 246 && x0 <= 370 && y1 >= 100 && y0 <= 162;
     tft.setClipRect(PX + x0, PY + y0, x1 - x0 + 1, y1 - y0 + 1); drawBackDecor(name); tft.clearClipRect();
   }
 }
