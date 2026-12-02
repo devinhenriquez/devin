@@ -186,13 +186,13 @@ body:not(.backup) #writeBack{display:none}
 .pole.r{left:auto;right:3.4%}
 .pole i{position:absolute;left:-180%;right:-180%;top:4%;height:3.5%;min-height:5px;background:var(--deep);border:2px solid var(--ink)}
 .cork-empty{position:absolute;left:0;right:0;top:34%;margin:0;text-align:center;font-family:var(--display);font-size:clamp(9px,1.4cqw,15px);letter-spacing:.08em;color:var(--paper);opacity:.85}
-.cork-card{position:absolute;height:46%;aspect-ratio:376/262;transform:translate(-50%,0) rotate(var(--r,0deg));transform-origin:50% 0;background:var(--paper);border:2px solid var(--deep);
+.cork-card{position:absolute;height:38%;aspect-ratio:376/262;transform:translate(-50%,0) rotate(var(--r,0deg));transform-origin:50% 0;background:var(--paper);border:2px solid var(--deep);
   box-shadow:3px 3px 0 rgba(20,53,127,.45);padding:0;cursor:pointer;pointer-events:auto;
   transition:left .65s cubic-bezier(.4,0,.3,1),top .65s cubic-bezier(.4,0,.3,1),transform .3s,opacity .5s}
 .cork-card:hover{transform:translate(-50%,0) rotate(var(--r,0deg)) scale(1.04)}
 .cork-card canvas{display:block;width:100%;height:100%;image-rendering:pixelated}
 .cork-card::before{content:"";position:absolute;left:50%;top:-9%;width:5%;height:18%;transform:translateX(-50%);background:var(--beak);border:2px solid var(--deep);border-radius:1px;z-index:1}
-.cork-card.new{height:56%}
+.cork-card.new{height:45%}
 .cork-card.new::before{content:"NEW";width:auto;height:auto;top:-13%;padding:1px 6px;font:700 clamp(8px,1.2cqw,14px)/1.3 var(--display);color:var(--ink)}
 .cork-card.drop{animation:clipSwing 1s ease-out both}
 @keyframes clipSwing{0%{transform:translate(-50%,-6%) rotate(calc(var(--r,0deg) + 16deg))}35%{transform:translate(-50%,0) rotate(calc(var(--r,0deg) - 9deg))}65%{transform:translate(-50%,0) rotate(calc(var(--r,0deg) + 4deg))}100%{transform:translate(-50%,0) rotate(var(--r,0deg))}}
@@ -520,14 +520,7 @@ const inPoly = (px, py, pts) => { let o = false; for (let i = 0, j = pts.length 
 const BIRD_ROWS = {"big":[["...........ooo..................................","...........owdoo................................","...........owwdo................................",".........oodwwwdo...............................",".........owwdwwwdo..............................",".........owwwdwwwdo.............................",".......oowdwwwdwwwdo............................",".......owwwdwwwdwwwo............................","........owwwdwwwdwwwo...........................",".........owwwdwwwdwwwo..........................",".......oowdwwwdwwwdwwwo.........................",".......owwwdwwwdwwwdwwo.........oo..........ooo.","........owwwdwwwdwwwdwo.......ooddo......oooddo.","........odwwwdwwwdwwwdwo.....odddddoo..yodddoo..",".......owwdwwwdwwwdwwwdo.....ossssdddooyyddo....",".......oowwdwwwdwwwdwwwo.....osssssssddddddo....",".........owwdwwwdwwwdwwwo...odsssssdddddddoo....","..........owwdwwwdwwwdwwo...ossssddddddddo......","..........owwwdwwwdwwwdwwooodssssdddddddo.......","..........odwwwdwwwdwwwddsssssssddddddddo.......","..........ooowwwdwwwdwwddsssssssdddddoooo.......",".............owwwdwwwddddsssssssddddo...........",".............odwwwdddddddsssssssssddo...........",".............owddddddddddssssssdoooo............",".............owddddddddddddddooo................","..............oooodddddddddoo...................","..................odddddddo.....................","..................odddddoo......................",".................odddddo........................","................oddddddo........................","...............oddddddddo.......................","..............odddddddddo.......................","..............odddddddddo.......................",".............oddddddddddo.......................","............odddddddddddo.......................","............odddddddddddo.......................","...........oddddddddddddo.......................","...........odddddddddddo........................","...........odwwdwwdwwdoo........................","...........ooowdwwdwwo..........................","..............odwodwo...........................","...............oo.oo............................"],["................................................","................................................","................................................","................................................","................................................","................................................","................................................","................................................","................................................","................................................","................................................","................................oo..............","..............................ooddo.............",".............................odddddoo..y........",".............................ossssdddooyy.......",".............................ossssdoo...........","............................odssdoo.............","............................ossso...............","..........................oodssdo...............","........................oodsssso................",".......................odsssssso................",".....................ooddsssssso................","..................oooddddssssssdoo..............","...............ooodddddddssssssssdooo...........","............oooddddddddddddddddddddddo..........",".........ooowdwdddddddddddddddddddddddoo........",".......oowdwwwdwwwddddddddowddddddddddddo.......","......odwwwdwwwdwwddddddoo.ooodddddddddddo......","....oowwdwwwdwwwdddddddo......odddddddddddo.....","...owdwwwdwwwdwwdddddddo.......odddddddddddo....","...owwdwwwdwwwddddddddddo......oooodddddddddo...","....ooodwwwowwddddddddddo..........oddooddooo...",".......oooo.owddddddddddo...........oo..oo......",".............oddddddddddo.......................","............odddddddddddo.......................","............odddddddddddo.......................","...........oddddddddddddo.......................","...........odddddddddddo........................","...........odwwdwwdwwdoo........................","...........ooowdwwdwwo..........................","..............odwodwo...........................","...............oo.oo............................"]],"small":[[".....oo................",".....owo...............","....owdwo..............","...owdwdwo.............","....owdwdwo............","...owdwdwdwo....o.....o","....owdwdwdo...odo..ooo","...oodwdwdwo..ossdoyyo.",".....odwdwdwo.ossddddo.",".....owdwdwdwossddddo..",".....owwdwdddsssddoo...","......odwddddsssoo.....",".......ooddddooo.......",".........oddo..........","........oddo...........",".......oddddo..........",".......oddddo..........","......odddddo..........",".....odddddo...........",".....oowwdoo...........",".......ooo............."],[".......................",".......................",".......................",".......................",".......................","................o......","...............odo.....","..............ossooy...",".......oooo...oso......",".....oodddo.ooso.......","...ooddddddodsso.......","..oddddddddddsssoo.....","..odddwoodddddddddoo...",".oddooo..oddooodddddo..",".ooo....oddo...odddddo.","oo.....oddddo...oododoo",".......oddddo.....o.o..","......odddddo..........",".....odddddo...........",".....oowwdoo...........",".......ooo............."]]};
 const BIRD_COL = {o: C.ink, d: C.deep, w: C.wing, s: C.sky, y: C.beak, '#': C.deep};
 const silhouette = rows => sprite(rows[0].length, rows.length, set => rows.forEach((r, y) => [...r].forEach((c, x) => { if (BIRD_COL[c]) set(x, y, BIRD_COL[c]); })), null);
-const outlined = c => {   // a one-pixel white edge around the sprite (inside its own canvas)
-  const w = document.createElement('canvas'); w.width = c.width; w.height = c.height; const wx = w.getContext('2d');
-  wx.drawImage(c, 0, 0); wx.globalCompositeOperation = 'source-in'; wx.fillStyle = C.paper; wx.fillRect(0, 0, w.width, w.height);
-  const o = document.createElement('canvas'); o.width = c.width; o.height = c.height; const ox = o.getContext('2d');
-  for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) ox.drawImage(w, dx, dy);
-  ox.drawImage(c, 0, 0); return o;
-};
-const BIRD = BIRD_ROWS.small.map(silhouette).map(outlined), BIG = BIRD_ROWS.big.map(silhouette);
+const BIRD = BIRD_ROWS.small.map(silhouette), BIG = BIRD_ROWS.big.map(silhouette);
 const BW = BIRD[0].width, BH = BIRD[0].height, GW = BIG[0].width, GH = BIG[0].height;
 function envelope(open){
   return sprite(14, 12, set => {
@@ -911,9 +904,9 @@ async function doSend(to){
 
 /* ================= the Mac screen ================= */
 const scene = $('scene'), sky = $('sky'), sx = sky.getContext('2d'), birds = $('birds'), bx = birds.getContext('2d');
-let SW = 160, SH = 100;   // the bird layers (#birds, #sendfx): one pixel = 8 screen pixels, so the bird reads from across the room
+let SW = 320, SH = 200;   // the bird layers (#birds, #sendfx): one pixel = 4 screen pixels
 function sizeScene(){
-  const r = scene.getBoundingClientRect(); SW = Math.max(80, Math.round(r.width / 8)); SH = Math.max(50, Math.round(r.height / 8));
+  const r = scene.getBoundingClientRect(); SW = Math.max(160, Math.round(r.width / 4)); SH = Math.max(100, Math.round(r.height / 4));
   sky.width = Math.max(160, Math.round(r.width / 4)); sky.height = Math.max(100, Math.round(r.height / 4));
   birds.width = SW; birds.height = SH; bx.imageSmoothingEnabled = false;
   const sf = $('sendfx'); if (sf){ sf.width = SW; sf.height = SH; }
@@ -1077,19 +1070,19 @@ addEventListener('resize', () => { sizeScene(); sizeClouds(); });
 sizeScene(); sizeClouds();
 
 /* the bird: perched on the hill, or standing on the letter's corner watching it being written */
-let birdState = 'perch';
+let birdState = 'perch', birdHopUntil = 0;   // a couple of excited hops when a postcard lands beside it
 const flock = [];
 // the wire: a sag between the poles (in % of #cork: x 0..1 across, height in % of the box), and where things hang on it
 const wireY = x => 12 + 56 * x * (1 - x);
-const WIRE_X = [29, 50, 69, 87];   // the slots, newest first; the bird's spot is left of the first
+const WIRE_X = [30, 49, 67, 85];   // the slots, newest first; the bird's spot is left of the first
 function wirePt(xp){   // a point on the wire in bird-layer pixels
   const sr = scene.getBoundingClientRect(), r = $('cork').getBoundingClientRect(), k = SW / sr.width, x = xp / 100;
   return [Math.round((r.left - sr.left + r.width * x) * k), Math.round((r.top - sr.top + r.height * wireY(x) / 100) * k)];
 }
-const perchPos = () => { const [x, y] = wirePt(13); return [x - 10, y - BH + 2]; };   // standing on the wire, left of the postcards
+const perchPos = () => { const [x, y] = wirePt(15); return [x - 9, y - BH + 2]; };   // standing on the wire, left of the postcards
 function watchPos(){
   const sr = scene.getBoundingClientRect(), pr = $('rpaper').getBoundingClientRect(), k = SW / sr.width;
-  return [Math.round((pr.right - sr.left) * k - BW - 7), Math.round((pr.top - sr.top) * k - BH + 2)];
+  return [Math.round((pr.right - sr.left) * k - BW - 14), Math.round((pr.top - sr.top) * k - BH + 2)];
 }
 function drawBird(img, x, y, faceLeft){
   if (!faceLeft){ bx.drawImage(img, x, y); return; }
@@ -1099,7 +1092,7 @@ function drawIdleBird(){
   if (birdState === 'fly') return;   // a flight animation is drawing right now
   bx.clearRect(0, 0, SW, SH);
   if (birdState === 'perch'){
-    const hop = reduce ? 0 : Math.max(0, Math.sin(now() / 260)) * (Math.floor(now() / 2600) % 3 === 0 ? 3 : 0);
+    const hop = reduce ? 0 : now() < birdHopUntil ? Math.abs(Math.sin(now() / 95)) * 4 : Math.max(0, Math.sin(now() / 260)) * (Math.floor(now() / 2600) % 3 === 0 ? 3 : 0);
     const [x, y] = perchPos(); bx.drawImage(BIRD[0], x, Math.round(y - hop));
   } else if (birdState === 'watch'){
     // it faces the writing, and now and then turns its head the other way
@@ -1115,22 +1108,9 @@ function drawIdleBird(){
     bx.drawImage(MINI[Math.floor(t / 120 + b.seed) % 2], Math.round(x), Math.round(y));
   }
 }
-// the bird flies with the envelope in its feet to where the envelope's top-left should end up (x, y)
-function carryTo(from, x, y, ms){
-  const [fx0, fy0] = from, bx0 = x - 5, by0 = y - 13;
-  return anim(ms, k => { const e = easeInOut(k); bx.clearRect(0, 0, SW, SH);
-    const px = fx0 + (bx0 - fx0) * e, py = fy0 + (by0 - fy0) * e - Math.sin(k * Math.PI) * SH * .06 + Math.sin(k * 9) * 1.5 * (1 - k);
-    bx.drawImage(ENV[0], Math.round(px + 5), Math.round(py + 13)); drawBird(flap(now()), Math.round(px), Math.round(py), bx0 < fx0 && k < .5); });
-}
-// from where it let go, a little hop over to its spot on the wire
-async function hopToPerch(x, y){
-  const [px, py] = perchPos();
-  await anim(500, k => { const e = easeInOut(k); bx.clearRect(0, 0, SW, SH); drawBird(flap(now()), Math.round(x + (px - x) * e), Math.round(y + (py - y) * e - Math.sin(k * Math.PI) * 4), px < x); });
-  bx.clearRect(0, 0, SW, SH); birdState = 'perch';
-}
 async function flyBird(from, to, ms, faceLeft){
   birdState = 'fly';
-  await anim(ms, k => { const e = easeInOut(k); bx.clearRect(0, 0, SW, SH); const x = from[0] + (to[0] - from[0]) * e, y = from[1] + (to[1] - from[1]) * e - Math.sin(k * Math.PI) * 7; drawBird(flap(now()), Math.round(x), Math.round(y), faceLeft); });
+  await anim(ms, k => { const e = easeInOut(k); bx.clearRect(0, 0, SW, SH); const x = from[0] + (to[0] - from[0]) * e, y = from[1] + (to[1] - from[1]) * e - Math.sin(k * Math.PI) * 14; drawBird(flap(now()), Math.round(x), Math.round(y), faceLeft); });
 }
 
 /* ================= delivery and replay ================= */
@@ -1155,28 +1135,19 @@ function prepCard(l){   // a fresh card: the front up if it has a picture, other
 }
 function deliver(l){
   hideTutorial(); clearTimeout(idleTimer); wallInterrupt();
-  if (!shelf.includes(l)){ l.pinned = false; shelf.unshift(l); renderShelf(); if (!l.sample) saveShelf(); }   // saved the moment it arrives; pinned up once the bird has brought it
+  if (!shelf.includes(l)){ l.pinned = false; shelf.unshift(l); renderShelf(true); if (!l.sample) saveShelf(); }   // saved the moment it arrives; hung on the wire when its turn comes
   queue.push(l);
   if (live.on){ liveStop(true); $('rpaper').classList.remove('open'); $('envunder').classList.remove('show'); scene.classList.remove('writing'); }   // the real postcard takes over from the live hints
   if (!busy){ if (live.starting) live.starting.then(() => { if (!busy) next(); }); else next(); }
 }
 async function next(){
   const l = queue.shift(); if (!l) return;
-  if (rising){ busy = true; await rising; }   // the bird is still catching it
-  const held = caught; caught = null;          // it's already holding the envelope: start from there
-  if (l.to && l.to !== '*' && !post.showPrivate){ busy = true; await toMailbox(l, held ? [held.x, held.y] : null); busy = false; if (queue.length) next(); else armIdle(); return; }
+  if (l.to && l.to !== '*' && !post.showPrivate){ busy = true; await toMailbox(l); busy = false; if (queue.length) next(); else armIdle(); return; }
   busy = true; $('replay').disabled = true; $('writeBack').disabled = true; $('wait').hidden = true;
   $('status').textContent = l.to && l.to !== '*' ? `A postcard from ${l.from}★ to ${l.to}★ is on its way.` : `A postcard from ${l.from}★ to everyone is on its way.`;
   const rp = $('rpaper'); rp.classList.remove('open'); $('envunder').classList.remove('show'); prepCard(l);
-  // the bird brings it to the front of the wire (the postcards slide along to make room), clips it on and lands beside it
-  const [wx, wy] = wirePt(WIRE_X[0]), tx = wx - 7, ty = wy + 1;   // where the envelope hangs (top-left), just under the wire
-  birdState = 'fly'; if (!held) sfx.chirp();
-  const room = makeRoom();
-  await carryTo(held ? [held.x, held.y] : [-24, Math.round(SH * .2)], tx, ty, held ? 1100 : 1400);
-  await room;
-  const envEl = clipEnvelope(l); sfx.stamp();
-  await hopToPerch(tx - 5, ty - 13);
-  await sleep(450);
+  const envEl = await envelopeFor(l);   // up onto the wire (or already there)
+  await sleep(500);
   // the envelope opens, the postcard comes up out of it and grows, and the empty envelope drops away
   envEl.innerHTML = ENV_SVG(true); envEl.appendChild(el('span', '', `from ${l.from}★`)); sfx.open(); await sleep(380);
   rp.classList.add('open'); envEl.classList.add('empty');
@@ -1291,12 +1262,38 @@ function makeRoom(){
   $('corkEmpty').hidden = true;
   return sleep(reduce ? 0 : 700);
 }
-// the envelope the bird clips onto the wire (in the first slot) while the postcard is on its way out of it
-function clipEnvelope(l){
-  const b = el('div', 'cork-card sealed new drop'); placeOnWire(b, 0); b.style.zIndex = 21;
+// pushed up on the pen device: the envelope comes up from the bottom of the screen and snaps onto the front of
+// the wire (the postcards slide along to make room); the bird hops to see it. Returns the envelope on the wire.
+let pendingEnv = null, rising = null;
+async function riseOnto(from, to){
+  const room = makeRoom();
+  const b = el('div', 'cork-card sealed new'); placeOnWire(b, 0); b.style.zIndex = 21;
   b.style.setProperty('--r', '-5deg'); b.innerHTML = ENV_SVG(false);
-  b.appendChild(el('span', '', isPrivate(l) ? `${l.to}★` : `from ${l.from}★`));
-  $('cork').appendChild(b); return b;
+  b.appendChild(el('span', '', to && to !== '*' ? `${to}★` : `from ${from}★`));
+  $('cork').appendChild(b);
+  if (!reduce){
+    const sr = scene.getBoundingClientRect(), r = b.getBoundingClientRect(), dy = Math.round(sr.bottom - r.top + 20);
+    await b.animate([{transform: `translate(-50%, ${dy}px) rotate(10deg)`}, {transform: 'translate(-50%, -6%) rotate(-12deg)', offset: .75}, {transform: 'translate(-50%, 0) rotate(-5deg)'}],
+      {duration: 620, easing: 'cubic-bezier(.25,.8,.35,1)'}).finished.catch(() => {});
+  }
+  b.classList.add('drop'); sfx.stamp(); birdHopUntil = now() + 700;
+  await room;
+  return b;
+}
+// the LIVE "send" comes a moment before the postcard itself: hang the envelope right away
+function sendRise(j){
+  wallInterrupt();
+  if (busy || rising) return;   // busy: it comes up when its turn comes instead
+  if (live.on){ liveStop(true); $('rpaper').classList.remove('open'); $('envunder').classList.remove('show'); scene.classList.remove('writing'); }
+  rising = riseOnto(String(j.from || ''), String(j.to || '*')).then(b => {
+    pendingEnv = b; rising = null;
+    setTimeout(() => { if (pendingEnv === b){ pendingEnv = null; b.classList.add('fall'); setTimeout(() => b.remove(), 900); } }, 12000);   // nothing came
+  });
+}
+async function envelopeFor(l){   // the envelope on the wire for this postcard: the one already hung, or it comes up now
+  if (rising) await rising;
+  const b = pendingEnv; pendingEnv = null;
+  return b || riseOnto(l.from, l.to || '*');
 }
 // the postcard grows out of the envelope on the wire (and later shrinks back into the same spot)
 function cardFromTo(el0, toBig){
@@ -1329,8 +1326,8 @@ function openPinned(l, card){
   prepCard(l); $('rpaper').classList.add('open'); $('envunder').classList.add('show');
   replay(l).then(async () => { $('rpaper').classList.remove('open'); $('envunder').classList.remove('show'); busy = false; armIdle(); });
 }
-function renderShelf(){
-  renderBoard();
+function renderShelf(keepWire){
+  if (!keepWire && !pendingEnv && !rising) renderBoard();   // never while an envelope is going up onto the wire
   const ul = $('letters'); ul.textContent = '';
   for (const l of shelf){
     const li = document.createElement('li'), b = document.createElement('button');
@@ -1579,16 +1576,12 @@ function renderWall(){
 }
 function cubbyOf(n){ return $('wall').querySelector(`[data-name="${CSS.escape(String(n).toLowerCase())}"]`); }
 /* the bird flies a sealed letter into someone's mailbox on the wall */
-async function toMailbox(l, from){   // a private postcard: the bird hangs it on the wire as a sealed envelope "for Name"
+async function toMailbox(l){   // a private postcard: it stays on the wire as a sealed envelope "for Name"
   addName(l.to); renderWall();
-  const [wx, wy] = wirePt(WIRE_X[0]), tx = wx - 7, ty = wy + 1;
   $('status').textContent = `${l.from}★ sent a postcard to ${l.to}★.`;
-  birdState = 'fly'; if (!from) sfx.chirp(); $('wait').hidden = true; hideTutorial();
-  const room = makeRoom();
-  await carryTo(from || [-24, Math.round(SH * .2)], tx, ty, from ? 1100 : 1400);
-  await room;
-  l.pinned = true; renderBoard(l); sfx.stamp();
-  await hopToPerch(tx - 5, ty - 13);
+  $('wait').hidden = true; hideTutorial();
+  const b = await envelopeFor(l);
+  l.pinned = true; b.remove(); renderBoard();
   if (!present() && same(l.to, name) && devView === 'home') showView('home');
 }
 
@@ -1747,7 +1740,7 @@ function liveTabs(){
 function liveEvent(j){
   if (!j || typeof j !== 'object') return;
   if (j.e === 'end'){ liveStop(false); return; }
-  if (j.e === 'send'){ sendRise(); return; }
+  if (j.e === 'send'){ sendRise(j); return; }
   if (j.e !== 'end') wallInterrupt();   // someone is drawing: the wall steps aside
   if (busy || !$('reply').hidden){ if (live.on) liveStop(true); return; }   // a delivery, a replay or a reply has the screen
   clearTimeout(live.timer); live.timer = setTimeout(() => liveStop(false), 20000);   // the device went quiet: put the card away
@@ -1760,57 +1753,26 @@ function liveEvent(j){
     if (!live.disp || Math.abs(x - live.disp[0]) + Math.abs(y - live.disp[1]) > 60 || now() - live.at > 300) live.disp = [x, y];   // a new stroke: jump there
     live.pen = [x, y]; live.ink = Math.max(0, Math.min(7, +j.c || 0)); live.at = now();
     if (j.e === 'tap') live.bursts.push({x, y, ink: live.ink, t: now()});
+    ghost(side, x, y, live.ink, j.e === 'tap');
   }
   liveStatus();
 }
-// the postcard was folded and tossed up to the bird on the pen device: here too the envelope pops up from
-// the bottom of the sky, the bird flies over and catches it at the top of its arc, and holds it until the
-// postcard itself arrives; then the delivery starts from right there (caught / rising, used by next())
-let caught = null, rising = null;
-function sendRise(){ if (!rising) rising = sendCatch().finally(() => { rising = null; }); }
-async function sendCatch(){
-  wallInterrupt();
-  for (let i = 0; i < 15 && busy; i++) await sleep(100);   // the wall steps aside first
-  if (busy) return;
-  if (live.on){ liveStop(true); $('rpaper').classList.remove('open'); $('envunder').classList.remove('show'); scene.classList.remove('writing'); }
-  const c = $('sendfx'), x = c.getContext('2d');
-  x.imageSmoothingEnabled = false; sfx.send();
-  const ax = Math.round(SW / 2 - 7), ay = Math.round(SH * .26);   // where the envelope tops out
-  const tx = ax - 5, ty = ay - 13;                                 // the bird, holding it there
-  const from = birdState === 'watch' ? watchPos() : perchPos();
-  birdState = 'fly';
-  await anim(1000, k => {
-    // up from below, slowing to a stop, shrinking from twice its size as it goes up and away
-    const e = 1 - (1 - k) ** 3, sc = 1.5 - .5 * e, w = Math.round(14 * sc), h = Math.round(12 * sc);
-    const ey = Math.round(SH + 4 + (ay - SH - 4) * e), ex = Math.round(ax + 7 - w / 2);
-    x.clearRect(0, 0, SW, SH);
-    x.fillStyle = C.paper; x.globalAlpha = .75;   // wind streaks under it
-    for (let i = 0; i < 4; i++) x.fillRect(ex + 2 + i * Math.round(w / 4), ey + h + 1 + (i % 2) * 2, 1, Math.round(12 * (1 - k)));
-    x.globalAlpha = 1; x.drawImage(ENV[0], ex, ey, w, h);
-    // the bird sets off a moment later and arrives just as the envelope stops
-    const kb = Math.max(0, (k - .2) / .8), eb = easeInOut(kb);
-    bx.clearRect(0, 0, SW, SH);
-    drawBird(flap(now()), Math.round(from[0] + (tx - from[0]) * eb), Math.round(from[1] + (ty - from[1]) * eb - Math.sin(kb * Math.PI) * 9), tx < from[0] && kb < .5);
-  });
-  x.clearRect(0, 0, SW, SH); sfx.chirp();
-  caught = {x: tx, y: ty};   // got it: hover with it until the postcard arrives
-  const hold = (async () => {
-    const t0 = now();
-    while (caught && now() - t0 < 8000){
-      const y = ty + Math.round(Math.sin(now() / 180) * 1.5);
-      bx.clearRect(0, 0, SW, SH); bx.drawImage(ENV[0], tx + 5, y + 13); bx.drawImage(flap(now()), tx, y);
-      await new Promise(r => requestAnimationFrame(r));
-    }
-    if (!caught) return;   // the delivery took over
-    caught = null;          // nothing came (the cable or radio missed it): fly off with it
-    await anim(800, k => { const e = k * k; bx.clearRect(0, 0, SW, SH); const px = tx + (SW - tx + 30) * e, py = ty - SH * .3 * e; bx.drawImage(ENV[0], Math.round(px + 5), Math.round(py + 13)); bx.drawImage(flap(now()), Math.round(px), Math.round(py)); });
-    bx.clearRect(0, 0, SW, SH); if (!busy) birdState = 'perch';
-  })();
-  void hold;
+// a faint trace of where the pen has been, in its ink, so the room can follow along (only the path the pen
+// hints give, every 70 ms: a soft sketch, not the real drawing). Fills and stamps leave a faint square; the eraser wipes it.
+function ghost(side, x, y, ink, tap){
+  const cx = side ? rCardB.x : rx, g = live.ghost || (live.ghost = [null, null]), last = g[side], t = now();
+  const fresh = !last || Math.abs(x - last[0]) + Math.abs(y - last[1]) > 60 || t - last[2] > 300;
+  cx.save(); cx.lineCap = cx.lineJoin = 'round';
+  if (!ink){ cx.globalCompositeOperation = 'destination-out'; cx.lineWidth = 16; cx.strokeStyle = cx.fillStyle = '#000'; }
+  else { cx.globalAlpha = .32; cx.lineWidth = 4; cx.strokeStyle = cx.fillStyle = INKS[ink] || C.sky; }
+  if (tap) cx.fillRect(x - 10, y - 10, 20, 20);
+  else if (fresh || !last){ cx.beginPath(); cx.arc(x, y, cx.lineWidth / 2, 0, 7); cx.fill(); }
+  else { cx.beginPath(); cx.moveTo(last[0], last[1]); cx.lineTo(x, y); cx.stroke(); }
+  cx.restore(); g[side] = tap ? null : [x, y, t];
 }
 function liveBegin(j, side){
   live.on = true; live.from = String(j.from || ''); live.to = String(j.to || '*'); live.side = side;
-  live.pen = null; live.disp = null; live.bursts = [];
+  live.pen = null; live.disp = null; live.bursts = []; live.ghost = null;
   hideTutorial(); clearTimeout(idleTimer); $('wait').hidden = true;
   rCard.clear(); rCardB.clear(); rcx.clearRect(0, 0, PW, PH); rcxB.clearRect(0, 0, PW, PH);
   for (const c of [rInk, rInkB]){ c.style.transition = 'none'; c.style.opacity = 1; void c.offsetWidth; c.style.transition = ''; }
