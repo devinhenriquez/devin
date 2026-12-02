@@ -1277,27 +1277,42 @@ function slideBack(){
 // pushed up on the pen device: the envelope comes up from the bottom of the screen and snaps onto the front of
 // the wire (the postcards slide along to make room); the bird hops to see it. Returns the envelope on the wire.
 let pendingEnv = null, rising = null;
-async function riseOnto(from, to){
+// the bird's trip: it darts off the left of the Mac (to the pen device, where it catches the envelope), then flies
+// back in from the top left carrying it, swoops down to the front of the wire (the postcards slide along to make room),
+// clips it on and lands beside it. `start` is where the bird is now. Returns the envelope on the wire.
+async function riseOnto(from, to, start){
+  if (live.starting) await live.starting;
+  start = start || (birdState === 'watch' ? watchPos() : perchPos());
+  birdState = 'fly';
+  if (!reduce){
+    await anim(380, k => { const e = k * k; bx.clearRect(0, 0, SW, SH); drawBird(flap(now()), Math.round(start[0] + (-BW - 20 - start[0]) * e), Math.round(start[1] - SH * .12 * e), true); });
+    bx.clearRect(0, 0, SW, SH); await sleep(550);   // over at the pen device
+  }
   const room = makeRoom();
-  const b = el('div', 'cork-card sealed new'); placeOnWire(b, 0); b.style.zIndex = 21;
+  const [wx, wy] = wirePt(WIRE_X[0]), tx = wx - 7, ty = wy + 1;   // where the envelope will hang (top-left of the sprite)
+  const fx0 = -BW - 10, fy0 = Math.round(SH * .04), bx0 = tx - 5, by0 = ty - 13;
+  sfx.chirp();
+  await anim(reduce ? 1 : 950, k => { const e = easeInOut(k); bx.clearRect(0, 0, SW, SH);
+    const px = fx0 + (bx0 - fx0) * e, py = fy0 + (by0 - fy0) * e - Math.sin(k * Math.PI) * SH * .05;
+    bx.drawImage(ENV[0], Math.round(px + 5), Math.round(py + 13)); bx.drawImage(flap(now()), Math.round(px), Math.round(py)); });
+  await room;
+  const b = el('div', 'cork-card sealed new drop'); placeOnWire(b, 0); b.style.zIndex = 21;
   b.style.setProperty('--r', '-5deg'); b.innerHTML = ENV_SVG(false);
   b.appendChild(el('span', '', to && to !== '*' ? `${to}★` : `from ${from}★`));
-  $('cork').appendChild(b);
-  if (!reduce){
-    const sr = scene.getBoundingClientRect(), r = b.getBoundingClientRect(), dy = Math.round(sr.bottom - r.top + 20);
-    await b.animate([{transform: `translate(-50%, ${dy}px) rotate(10deg)`}, {transform: 'translate(-50%, -6%) rotate(-12deg)', offset: .75}, {transform: 'translate(-50%, 0) rotate(-5deg)'}],
-      {duration: 620, easing: 'cubic-bezier(.25,.8,.35,1)'}).finished.catch(() => {});
-  }
-  b.classList.add('drop'); sfx.clip(); birdHopUntil = now() + 700;
-  await room;
+  $('cork').appendChild(b); sfx.clip();
+  // a little hop over to its spot on the wire
+  const [px1, py1] = perchPos();
+  await anim(reduce ? 1 : 420, k => { const e = easeInOut(k); bx.clearRect(0, 0, SW, SH); drawBird(flap(now()), Math.round(bx0 + (px1 - bx0) * e), Math.round(by0 + (py1 - by0) * e - Math.sin(k * Math.PI) * 6), px1 < bx0); });
+  bx.clearRect(0, 0, SW, SH); birdState = 'perch'; birdHopUntil = now() + 600;
   return b;
 }
 // the LIVE "send" comes a moment before the postcard itself: hang the envelope right away
 function sendRise(j){
   wallInterrupt();
   if (busy || rising) return;   // busy: it comes up when its turn comes instead
+  const start = birdState === 'watch' ? watchPos() : perchPos();   // where the bird is before the live card goes away
   if (live.on){ liveStop(true); $('rpaper').classList.remove('open'); $('envunder').classList.remove('show'); scene.classList.remove('writing'); }
-  rising = riseOnto(String(j.from || ''), String(j.to || '*')).then(b => {
+  rising = riseOnto(String(j.from || ''), String(j.to || '*'), start).then(b => {
     pendingEnv = b; rising = null;
     $('status').textContent = 'The postcard is on its way…';
     setTimeout(() => { if (pendingEnv === b){ b.classList.remove('drop'); b.classList.add('waiting'); } }, 1000);   // still coming: it wiggles on its clip
@@ -1809,7 +1824,7 @@ function liveBegin(j, side){
   for (const c of [rInk, rInkB]){ c.style.transition = 'none'; c.style.opacity = 1; void c.offsetWidth; c.style.transition = ''; }
   setFace(side, false); liveTabs(); postmark({at: new Date()}); flock.length = 0;
   const rp = $('rpaper'), wasOpen = rp.classList.contains('open');
-  rp.classList.add('open'); $('envunder').classList.add('show'); scene.classList.add('writing');
+  rp.classList.add('open'); scene.classList.add('writing');
   if (!wasOpen) sfx.open();
   liveStatus();
   cancelAnimationFrame(live.raf); live.raf = requestAnimationFrame(liveFrame);
