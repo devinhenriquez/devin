@@ -203,6 +203,8 @@ body:not(.backup) #writeBack{display:none}
 .cork-card.empty{animation:envDrop .7s ease-in forwards}
 @keyframes envDrop{to{transform:translate(-50%,60%) rotate(-14deg);opacity:0}}
 .cork-card.shake{animation:pinShake .45s}
+.cardbar{position:absolute;left:50%;transform:translateX(-50%);z-index:6;display:flex;gap:12px}
+.cardbar .btn{font-size:clamp(12px,1.4cqw,17px);padding:.55em 1.3em}
 .cork-card.waiting{animation:waitWiggle 1.1s ease-in-out infinite}
 .cork-card.waiting::before{content:"• • •";width:auto;height:auto;top:-13%;padding:0 5px;font:700 clamp(8px,1.2cqw,14px)/1.3 var(--display);color:var(--ink)}
 @keyframes waitWiggle{0%,100%{transform:translate(-50%,0) rotate(calc(var(--r,0deg) - 3deg))}50%{transform:translate(-50%,0) rotate(calc(var(--r,0deg) + 3deg))}}
@@ -678,7 +680,7 @@ function makeCard(cv){
   return card;
 }
 /* plays strokes onto a card with their own timing (long pauses shortened); fills pour, stamps pop */
-function playStrokes(card, strokes, {onFrame, skip} = {}){
+function playStrokes(card, strokes, {onFrame, skip, speed = 1} = {}){
   card.clear();
   const tl = []; let clock = 0, prevEnd = null;
   for (const s of strokes){
@@ -689,7 +691,7 @@ function playStrokes(card, strokes, {onFrame, skip} = {}){
   }
   const total = clock, begin = now();
   return new Promise(res => { (function f(){
-    const t = skip && skip() ? Infinity : now() - begin;
+    const t = skip && skip() ? Infinity : (now() - begin) * speed;
     let pen = null, moving = false, ink = 1;
     for (const it of tl){
       const s = it.s, p0 = s.pts[0]; if (t < it.start) break;
@@ -1167,7 +1169,7 @@ function postmark(l){
   $('pmDate').textContent = l.at.toLocaleDateString('en-US', {month: 'short', day: 'numeric'}).toUpperCase();
   $('pmTime').textContent = time(l.at).toUpperCase();
 }
-async function replay(l){
+async function replay(l, quick){   // quick: a second look (clicked on the wire): about twice as fast, no ink-birds ending
   current = l; skipping = false; $('skip').disabled = false; $('replay').disabled = true; $('printBtn').disabled = false;
   postmark(l); flock.length = 0;
   prepCard(l);
@@ -1191,16 +1193,15 @@ async function replay(l){
   };
   const front = l.strokes.filter(s => !s.side), back = l.strokes.filter(s => s.side);
   // the front draws itself, the card turns over, and the message writes itself
-  if (front.length){ $('status').textContent = `${l.from}★ drew the front…`; await playStrokes(rCard, front, {skip: () => skipping, onFrame: nib(rcx)}); rcx.clearRect(0, 0, PW, PH); scratchLevel(0); }
+  if (front.length){ $('status').textContent = `${l.from}★ drew the front…`; await playStrokes(rCard, front, {skip: () => skipping, onFrame: nib(rcx), speed: quick ? 2.2 : 1}); rcx.clearRect(0, 0, PW, PH); scratchLevel(0); }
   if (back.length && !front.length){   // the Mac shows the picture side; the message stays for the device (old message-only cards still show)
     $('status').textContent = `${l.from}★ wrote on the back…`;
-    await playStrokes(rCardB, back, {skip: () => skipping, onFrame: nib(rcxB)}); rcxB.clearRect(0, 0, PW, PH);
+    await playStrokes(rCardB, back, {skip: () => skipping, onFrame: nib(rcxB), speed: quick ? 2.2 : 1}); rcxB.clearRect(0, 0, PW, PH);
   }
   scratchLevel(0);
   $('skip').disabled = true; sfx.done();
-  await sleep(700);
-  $('status').textContent = 'The ink takes flight…';
-  await inkTakesFlight();
+  if (quick) await sleep(250);
+  else { await sleep(700); $('status').textContent = 'The ink takes flight…'; await inkTakesFlight(); }
   scene.classList.remove('writing');
   await flyBird(watchPos(), perchPos(), 700, true); birdState = 'perch';
   $('replay').disabled = false; $('writeBack').disabled = false;
@@ -1357,7 +1358,38 @@ function openPinned(l, card){
     card.classList.remove('shake'); void card.offsetWidth; card.classList.add('shake'); return;
   }
   if (busy) return; wallInterrupt(); busy = true; $('wait').hidden = true;
-  prepCard(l); openFrom(card).then(() => replay(l)).then(() => closeInto(card)).then(() => { busy = false; armIdle(); });
+  prepCard(l); openFrom(card).then(() => replay(l, true)).then(() => cardMenu(l)).then(() => closeInto(card)).then(() => { busy = false; armIdle(); });
+}
+// under the open postcard: FLIP (turn it over and read the message, which writes itself; again to go back) and DONE.
+// Clicking outside the card, Esc, or 20 s without a touch is DONE too, so it never stays open by itself.
+function cardMenu(l){
+  return new Promise(done => {
+    const back = l.strokes.filter(s => s.side), front = l.strokes.some(s => !s.side);
+    const bar = el('div', 'cardbar'), flip = el('button', 'btn', 'FLIP'), ok = el('button', 'btn light', 'DONE');
+    flip.type = ok.type = 'button'; if (back.length && front) bar.appendChild(flip); bar.appendChild(ok);
+    const sr = scene.getBoundingClientRect(), pr = $('rpaper').getBoundingClientRect();
+    bar.style.top = Math.round(pr.bottom - sr.top + 10) + 'px'; scene.appendChild(bar);
+    $('status').textContent = back.length && front ? `Postcard from ${l.from}★. FLIP to read the message.` : `Postcard from ${l.from}★, ${time(l.at)}.`;
+    let timer = 0, wrote = false, turning = false;
+    const idle = () => { clearTimeout(timer); timer = setTimeout(finish, 20000); };
+    const outside = e => { if (!$('rpaper').contains(e.target) && !bar.contains(e.target)) finish(); };
+    const key = e => { if (e.key === 'Escape') finish(); };
+    function finish(){
+      clearTimeout(timer); document.removeEventListener('pointerdown', outside, true); removeEventListener('keydown', key);
+      bar.remove(); if (flipper.classList.contains('flipped')) setFace(false, true);
+      done();
+    }
+    flip.onclick = async () => {
+      if (turning) return; turning = true; idle(); sfx.flip();
+      const toBack = !flipper.classList.contains('flipped'); setFace(toBack, true);
+      flip.textContent = toBack ? 'FLIP BACK' : 'FLIP';
+      if (toBack && !wrote){ wrote = true; await sleep(450); $('status').textContent = `${l.from}★ wrote…`; await playStrokes(rCardB, back, {speed: 2.2}); }
+      turning = false; idle();
+    };
+    ok.onclick = () => { sfx.tap(); finish(); };
+    setTimeout(() => document.addEventListener('pointerdown', outside, true), 0); addEventListener('keydown', key);
+    idle();
+  });
 }
 // a postcard on the wire grows out of its spot into the big card, and later shrinks back into it
 const wireCardOf = l => [...$('cork').querySelectorAll('.cork-card')].find(c => c._letter === l) || null;
@@ -1995,7 +2027,7 @@ function openWallView(){
   list.forEach((l, i) => {
     const b = el('button', 'wv-card'); b.type = 'button'; b.setAttribute('aria-label', `Postcard from ${l.from}, ${time(l.at)}. Play it again`);
     const t = thumbOf(l); t.style.setProperty('--r', `${tilt(i) / 2}deg`); b.append(t, `from ${l.from}★ · ${time(l.at)}`);
-    b.onclick = () => { if (busy) return; closeWallView(); wallInterrupt(); busy = true; const card = wireCardOf(l); prepCard(l); $('wait').hidden = true; openFrom(card).then(() => replay(l)).then(() => closeInto(card)).then(() => { busy = false; armIdle(); }); };
+    b.onclick = () => { if (busy) return; closeWallView(); wallInterrupt(); busy = true; const card = wireCardOf(l); prepCard(l); $('wait').hidden = true; openFrom(card).then(() => replay(l, true)).then(() => cardMenu(l)).then(() => closeInto(card)).then(() => { busy = false; armIdle(); }); };
     grid.appendChild(b);
   });
   $('wvPoster').disabled = !list.length; $('wallView').hidden = false; sfx.open();
