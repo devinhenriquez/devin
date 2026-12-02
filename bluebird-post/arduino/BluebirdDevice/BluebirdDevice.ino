@@ -29,6 +29,7 @@
 #include <esp_now.h>
 #include <esp_wifi.h>
 #include <esp_arduino_version.h>
+#include <esp_system.h>
 #include <Preferences.h>
 #include <LittleFS.h>
 #include <vector>
@@ -556,7 +557,16 @@ void flipCard() {
 // each stroke: tool (p pen, e eraser, f fill, s stamp), size (the stamp's shape for s), points, ink (0 paper .. 7 pink),
 // side (0 front, 1 back). Old letters had no ink (they go on the back); the first postcards had no side (the front).
 std::string letterJson(const std::string& from, const std::string& to) {
-  std::string j; j.reserve(pts.size() * 16 + 80);
+  // count first, then build: one allocation of exactly the right size (a big card is tens of KB, and
+  // asking for much more than needed could fail on a busy heap and reset the board)
+  size_t len = 40 + from.size() + to.size();
+  for (size_t i = 0; i < strokes.size(); i++) {
+    auto& s = strokes[i]; char tmp[40];
+    len += snprintf(tmp, sizeof tmp, "%s[\"%c\",%d,[", i ? "," : "", TOOLCH[s.tool], s.size);
+    for (int k = 0; k < s.count; k++) { auto& p = pts[s.start + k]; len += snprintf(tmp, sizeof tmp, "%s%d,%d,%lu", k ? "," : "", p.x, p.y, (unsigned long)p.t); }
+    len += snprintf(tmp, sizeof tmp, "],%d,%d]", s.color, s.side);
+  }
+  std::string j; j.reserve(len);
   j += "{\"from\":\""; j += from; j += "\",\"to\":\""; j += to; j += "\",\"s\":[";
   for (size_t i = 0; i < strokes.size(); i++) {
     auto& s = strokes[i]; char tmp[40];
@@ -1059,6 +1069,11 @@ void makeSky() {
     birdSpr[i].setPivot(24, 21);
   }
 }
+void skyFree() {   // the sky's off-screen pictures are only needed on the home screen: give the memory back
+  if (!skyMade) return;
+  canvas.deleteSprite(); for (int i = 0; i < 4; i++) birdSpr[i].deleteSprite();
+  skyMade = false; canvasOk = false;
+}
 void skyStart() {
   makeSky();
   skyT0 = millis(); skyLast = 0; sparkN = 0; birdAt(0);
@@ -1174,10 +1189,13 @@ void sendAnimation() {
 }
 void sendTo(const std::string& to) {
   if (!hasInk()) return;
+  skyFree();
+  Serial.printf("LOG send: %u points, heap free %u, largest block %u\n", (unsigned)pts.size(), (unsigned)ESP.getFreeHeap(), (unsigned)ESP.getMaxAllocHeap());
   std::string j = letterJson(me, to);
   screen = WRITE; drawWriting(); sendAnimation();
   storeLetter(j);                       // kept here for the recipient
   bool radio = toMac(j);                // and shown on the Mac
+  std::string().swap(j);                // let go of the letter's memory before the home sky is rebuilt
   char m[40];
   if (to == "*") snprintf(m, sizeof m, "%s", radio ? "SENT TO EVERYONE!" : "SENT TO EVERYONE (CABLE)");
   else snprintf(m, sizeof m, "SENT TO %s*", to.c_str());
@@ -1214,6 +1232,7 @@ void playSide(Letter& L, uint8_t side) {
   }
 }
 void showRead(int num) {
+  skyFree();
   bool wasRead = false;
   for (auto& m : mail) if (m.num == num) wasRead = m.read;
   File f = LittleFS.open(mailPath(num, wasRead).c_str(), "r"); if (!f) { showHome(); return; }
@@ -1298,6 +1317,13 @@ void setup() {
   PAL[0] = PAPER; PAL[1] = INK; PAL[2] = SKY; PAL[3] = BEAK; PAL[4] = tft.color565(0xE8, 0x45, 0x3C);
   PAL[5] = tft.color565(0x3D, 0xAA, 0x5C); PAL[6] = tft.color565(0x8A, 0x5A, 0x33); PAL[7] = tft.color565(0xF0, 0x8B, 0xB4);
   makeBird(birdUp, true); makeBird(birdDown, false); makeEnvelope();
+  // why did the board last restart? (shown for 3 s only when it was a crash or a power dip, to help find problems)
+  esp_reset_reason_t why = esp_reset_reason();
+  Serial.printf("LOG reset reason %d\n", (int)why);
+  const char* whyText = why == ESP_RST_BROWNOUT ? "LAST RESTART: POWER DIP (try a better USB cable / port)"
+                      : why == ESP_RST_PANIC ? "LAST RESTART: CRASH"
+                      : (why == ESP_RST_TASK_WDT || why == ESP_RST_INT_WDT || why == ESP_RST_WDT) ? "LAST RESTART: FROZE (watchdog)" : nullptr;
+  if (whyText) { tft.fillScreen(PAPER); text(whyText, 240, 160, DEEP, &fonts::Font2, textdatum_t::middle_center); delay(3000); }
   int x, y; bool held = tft.getTouch(&x, &y);
   calibrate(held);
   if (!LittleFS.begin(true)) { tft.fillScreen(PAPER); text("Storage failed: check Tools > Partition Scheme", 240, 160, DEEP, &fonts::Font2, textdatum_t::middle_center); delay(3000); }
