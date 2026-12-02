@@ -847,7 +847,7 @@ void showHome() {
 // "Who is it for?" in one of two looks (choose with PICK_STYLE):
 //   0 = a street of mailboxes, a name on each; tap one and its yellow flag goes up
 //   1 = a stack of addressed envelopes; the people you wrote to last have a yellow stamp
-const int PICK_STYLE = 0;
+const int PICK_STYLE = 1;
 // a classic mailbox from the side: domed top, door at the front (left) with a yellow handle, on a post
 const char* MAILBOX[19] = {
   "....oooooooooooooo....", "..oowwwwwwwwwwwwwwoo..", ".owwbbbbbbbbbbbbbbbbo.", ".owbbbbbbbbbbbbbbbbbo.",
@@ -1363,16 +1363,8 @@ void foldDraw(int stage) {
     char l[24]; snprintf(l, sizeof l, "To %s*", n.c_str());
     text(l, 240, FOLD_EY + FOLD_EH + 22, INK, &fonts::Font4, textdatum_t::middle_center);
     foldPushY0 = foldLastY; foldEnvY = FOLD_EY;
-    // the bird swoops in from the left and waits above the envelope
-    uint32_t b0 = millis(); Rc pr{0, 0, 0, 0};
-    for (;;) {
-      float k = (millis() - b0) / 520.0f; if (k > 1) k = 1; float e = easeInOut(k);
-      int x = (int)(-FOLD_BW + (FOLD_BX + FOLD_BW) * e), y = (int)(FOLD_BY + 40 * sinf(e * PI) * (1 - e));
-      tft.startWrite(); if (pr.w) tft.fillRect(pr.x, pr.y, pr.w, pr.h, SCREEN); drawBirdF(wingsUp(), x, y, FOLD_S, FOLD_S); tft.endWrite();
-      pr = Rc{x, y, FOLD_BW, FOLD_BH}; if (k >= 1) break; delay(12);
-    }
-    foldBirdPrev = pr; foldBirdY = FOLD_BY;
-    foldHint("PUSH IT UP TO THE BIRD");
+    foldBirdY = -1000;   // no bird yet: it only shows up to catch the envelope once it's pushed up
+    foldHint("NOW PUSH IT UP TO SEND");
   }
 }
 void foldBirdAt(int y, bool up) {
@@ -1401,19 +1393,22 @@ void foldLaunch(bool toss) {
   tft.fillRect(0, FOLD_EY + FOLD_EH + 4, 480, 40, SCREEN);   // the "To" line
   const int S = FOLD_S;
   int by = foldBirdY;
-  if (toss) {   // up it goes, and the bird dives a little to meet it
-    const int e0 = foldEnvY, dip = 16, meetEnv = FOLD_BY + dip + FOLD_GRAB;
-    uint32_t a = millis(); Rc prev{FOLD_EX, e0, FOLD_EW, FOLD_EH};
+  if (toss) {   // up it goes, slowing at the top, while the bird swoops in from the left to catch it there
+    const int e0 = foldEnvY, meetEnv = FOLD_BY + FOLD_GRAB;
+    uint32_t a = millis(); Rc prev{FOLD_EX, e0, FOLD_EW, FOLD_EH}; foldBirdPrev = Rc{0, 0, 0, 0};
     for (;;) {
-      float k = (millis() - a) / 240.0f; if (k > 1) k = 1;
-      float e = 1 - (1 - k) * (1 - k);   // fast, then slowing as it reaches the bird
-      int ey = (int)(e0 + (meetEnv - e0) * e); by = FOLD_BY + (int)(dip * e);
+      float k = (millis() - a) / 420.0f; if (k > 1) k = 1;
+      float e = 1 - (1 - k) * (1 - k) * (1 - k);   // fast, then hanging at the top
+      int ey = (int)(e0 + (meetEnv - e0) * e);
+      float kb = std::max(0.0f, (k - .15f) / .85f), eb = easeInOut(kb);   // the bird sets off just after
+      int bx = (int)(-FOLD_BW + (FOLD_BX + FOLD_BW) * eb); by = (int)(FOLD_BY + 46 * sinf(kb * PI) * (1 - kb));
       tft.startWrite();
-      tft.fillRect(prev.x, prev.y, prev.w, prev.h, SCREEN); tft.fillRect(foldBirdPrev.x, foldBirdPrev.y, foldBirdPrev.w, foldBirdPrev.h, SCREEN);
+      tft.fillRect(prev.x, prev.y, prev.w, prev.h, SCREEN);
+      if (foldBirdPrev.w) tft.fillRect(foldBirdPrev.x, foldBirdPrev.y, foldBirdPrev.w, foldBirdPrev.h, SCREEN);
       for (int i = 0; i < 3; i++) tft.fillRect(FOLD_EX + 12 + i * 14, ey + FOLD_EH + 6 + (i % 2) * 8, 3, (int)(30 * (1 - k)), SKY);   // wind
-      drawSprite(env, FOLD_EX, ey, S); drawBirdF(true, FOLD_BX, by, S, S);
+      drawSprite(env, FOLD_EX, ey, S); drawBirdF(wingsUp(), bx, by, S, S);
       tft.endWrite();
-      prev = Rc{FOLD_EX, ey, FOLD_EW, FOLD_EH + 40}; foldBirdPrev = Rc{FOLD_BX, by, FOLD_BW, FOLD_BH};
+      prev = Rc{FOLD_EX, ey, FOLD_EW, FOLD_EH + 40}; foldBirdPrev = Rc{bx, by, FOLD_BW, FOLD_BH}; foldEnvY = ey;
       if (k >= 1) break; delay(10);
     }
     tft.fillRect(prev.x, prev.y, prev.w, prev.h, SCREEN);
@@ -1459,7 +1454,7 @@ void foldTick(bool t, int x, int y) {
       while (foldStage < want) foldDraw(++foldStage);
     } else {
       int ey = FOLD_EY - std::max(0, std::min(FOLD_EY, foldPushY0 - y));
-      if (ey <= foldBirdY + FOLD_GRAB + 4) { foldEnvAt(foldBirdY + FOLD_GRAB); foldLaunch(false); return; }   // pushed right up to it
+      if (ey <= FOLD_BY + FOLD_GRAB + 30) { foldEnvAt(ey); foldLaunch(true); return; }   // pushed way up: off it goes
       foldEnvAt(ey);
     }
     return;
@@ -1473,7 +1468,7 @@ void foldTick(bool t, int x, int y) {
     if (foldStage == 3) {
       if (foldPushY0 - foldLastY > 18) { foldLaunch(true); return; }   // a flick up: toss it, the bird catches it
       while (foldEnvY < FOLD_EY) { foldEnvAt(std::min(FOLD_EY, foldEnvY + 12)); delay(12); }   // barely moved: it drops back
-      foldHint("PUSH IT UP TO THE BIRD");
+      foldHint("PUSH IT UP TO SEND");
     } else if (foldStage > 0) enterFold();   // let go early: it unfolds
     return;
   }
