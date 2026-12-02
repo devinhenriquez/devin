@@ -178,41 +178,32 @@ header .sub{font-size:14px;color:var(--deep);opacity:.75;flex:1;min-width:12rem}
 body:not(.backup) .stage{grid-template-columns:minmax(0,1fr)}
 body:not(.backup) .stage>section:first-of-type{display:none}
 body:not(.backup) #writeBack{display:none}
-/* the wire: postcards hang from a telephone wire across the sky on yellow clips, the newest next to the bird's spot
-   with a NEW clip; private ones hang as sealed envelopes. (#cork keeps its old name: it is the box the wire spans.) */
-.cork{position:absolute;left:0;right:0;bottom:7%;height:46%;z-index:2;overflow:visible;pointer-events:none;
-  background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100' preserveAspectRatio='none'%3E%3Cpath d='M4 12 Q50 40 96 12' fill='none' stroke='%2314357F' stroke-width='2.6' vector-effect='non-scaling-stroke'/%3E%3C/svg%3E") 0 0/100% 100% no-repeat}
-.pole{position:absolute;left:3.4%;top:6%;bottom:-20%;width:1.1%;background:var(--deep);border:2px solid var(--ink);z-index:1}
-.pole.r{left:auto;right:3.4%}
-.pole i{position:absolute;left:-180%;right:-180%;top:4%;height:3.5%;min-height:5px;background:var(--deep);border:2px solid var(--ink)}
-.cork-empty{position:absolute;left:0;right:0;top:34%;margin:0;text-align:center;font-family:var(--display);font-size:clamp(9px,1.4cqw,15px);letter-spacing:.08em;color:var(--paper);opacity:.85}
-.cork-card{position:absolute;height:46%;aspect-ratio:376/262;transform:translate(-50%,0) rotate(var(--r,0deg));transform-origin:50% 0;background:var(--paper);border:2px solid var(--deep);
-  box-shadow:3px 3px 0 rgba(20,53,127,.45);padding:0;cursor:pointer;pointer-events:auto;
-  transition:left .65s cubic-bezier(.4,0,.3,1),top .65s cubic-bezier(.4,0,.3,1),transform .3s,opacity .5s}
-.cork-card:hover{transform:translate(-50%,0) rotate(var(--r,0deg)) scale(1.04)}
+/* the cork board: postcards pinned up at a slant, the newest in the middle with the one notification (yellow pin, NEW) */
+.cork{position:absolute;left:3%;right:3%;bottom:2.5%;height:31%;z-index:2;background-color:#C9965E;
+  background-image:radial-gradient(#A8743F 1px,transparent 1.5px),radial-gradient(#DDB07A 1px,transparent 1.5px),radial-gradient(#B88349 1.5px,transparent 2px);
+  background-size:9px 9px,13px 13px,23px 19px;background-position:0 0,5px 7px,11px 3px;
+  border:clamp(5px,1cqw,11px) solid #8A5A2B;overflow:visible;box-shadow:inset 0 0 0 2px #6E4520,inset 0 6px 0 rgba(110,69,32,.25),4px 4px 0 var(--deep)}
+.cork-empty{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;margin:0;font-family:var(--display);font-size:clamp(9px,1.5cqw,16px);letter-spacing:.08em;color:#6E4520;opacity:.8}
+.cork-card{position:absolute;height:54%;aspect-ratio:376/262;transform:translate(-50%,-50%) rotate(var(--r,0deg));background:var(--paper);border:2px solid var(--deep);
+  box-shadow:3px 3px 0 rgba(20,53,127,.45);padding:0;cursor:pointer;transition:transform .2s}
+.cork-card:hover{transform:translate(-50%,-52%) rotate(var(--r,0deg)) scale(1.04)}
 .cork-card canvas{display:block;width:100%;height:100%;image-rendering:pixelated}
-.cork-card::before{content:"";position:absolute;left:50%;top:-9%;width:5%;height:18%;transform:translateX(-50%);background:var(--beak);border:2px solid var(--deep);border-radius:1px;z-index:1}
-.cork-card.new{height:56%}
-.cork-card.new::before{content:"NEW";width:auto;height:auto;top:-13%;padding:1px 6px;font:700 clamp(8px,1.2cqw,14px)/1.3 var(--display);color:var(--ink)}
-.cork-card.drop{animation:clipSwing 1s ease-out both}
-@keyframes clipSwing{0%{transform:translate(-50%,-6%) rotate(calc(var(--r,0deg) + 16deg))}35%{transform:translate(-50%,0) rotate(calc(var(--r,0deg) - 9deg))}65%{transform:translate(-50%,0) rotate(calc(var(--r,0deg) + 4deg))}100%{transform:translate(-50%,0) rotate(var(--r,0deg))}}
-.cork-card.slide{animation:slideSwing .9s ease-out}
-@keyframes slideSwing{0%{transform:translate(-50%,0) rotate(var(--r,0deg))}30%{transform:translate(-50%,0) rotate(calc(var(--r,0deg) - 11deg))}65%{transform:translate(-50%,0) rotate(calc(var(--r,0deg) + 5deg))}}
-.cork-card.fall{animation:cardFall .9s ease-in forwards}
-@keyframes cardFall{to{transform:translate(-20%,90%) rotate(40deg);opacity:0}}
-.cork-card.empty{animation:envDrop .7s ease-in forwards}
-@keyframes envDrop{to{transform:translate(-50%,60%) rotate(-14deg);opacity:0}}
+.cork-card::before{content:"";position:absolute;left:50%;top:-7%;width:clamp(7px,1.15cqw,13px);aspect-ratio:1;transform:translateX(-50%);background:var(--sky);border:2px solid var(--deep);border-radius:50%;z-index:1}
+.cork-card.new{height:74%}
+.cork-card.new::before{background:var(--beak)}
+.cork-card.new::after{content:"NEW";position:absolute;right:-7%;top:-14%;font-family:var(--display);font-weight:700;font-size:clamp(7px,1.15cqw,13px);color:var(--ink);background:var(--beak);border:2px solid var(--deep);padding:1px 5px;transform:rotate(9deg)}
+.cork-card.drop{animation:pinDrop .6s cubic-bezier(.2,1.4,.5,1) both}
+@keyframes pinDrop{from{transform:translate(-50%,-95%) rotate(calc(var(--r,0deg) - 10deg)) scale(1.3);opacity:0}}
 .cork-card.shake{animation:pinShake .45s}
-@keyframes pinShake{25%{transform:translate(-50%,0) rotate(calc(var(--r,0deg) + 6deg))}75%{transform:translate(-50%,0) rotate(calc(var(--r,0deg) - 6deg))}}
-.scene.writing .cork-card{opacity:.45}
-.scene.has-board .hush{display:none}   /* the sky stays bright while a postcard draws itself; only the wire fades */
+@keyframes pinShake{25%{transform:translate(-50%,-50%) rotate(calc(var(--r,0deg) + 4deg))}75%{transform:translate(-50%,-50%) rotate(calc(var(--r,0deg) - 4deg))}}
+.cork-card.sealed{background:var(--mist)}
 .cork-card.sealed svg{position:absolute;inset:0;width:100%;height:100%}
-.cork-card.sealed span{position:absolute;left:0;right:0;bottom:10%;text-align:center;font:700 clamp(11px,2.1cqw,24px) var(--body);color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:0 6%}
+.cork-card.sealed span{position:absolute;left:0;right:0;bottom:9%;text-align:center;font-family:var(--body);font-size:clamp(7px,1.25cqw,14px);color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:0 4%}
 .scene.has-board .rpaper{top:35%;width:46%;z-index:3}
 .scene.has-board .envunder{top:30%;width:22%;z-index:3}
 .scene.has-board .wait{bottom:37%}
 body.present .scene.has-board .rpaper{width:min(46%,calc(46vh * 376 / 262))}
-@media (prefers-reduced-motion:reduce){.cork-card.drop,.cork-card.shake,.cork-card.slide{animation:none}.cork-card{transition:none}}
+@media (prefers-reduced-motion:reduce){.cork-card.drop,.cork-card.shake{animation:none}}
 .shelf h2{font-family:var(--display);font-size:12px;letter-spacing:.14em;color:var(--sky);margin:0 0 8px;font-weight:700}
 .letters{display:flex;flex-wrap:wrap;gap:8px;list-style:none;margin:0;padding:0}
 .letters button{font-family:var(--body);font-size:14px;color:var(--ink);background:var(--mist);border:2px solid var(--line);padding:4px 10px}
@@ -445,7 +436,7 @@ body.present .envunder{width:16%;left:9%;top:58%}
        </div>
       </div></div>
       <div class="wall" id="wall" aria-label="Mailboxes"></div>
-      <div class="cork" id="cork" aria-label="The wire: postcards hung up, the newest first"><div class="pole"><i></i></div><div class="pole r"><i></i></div><p class="cork-empty" id="corkEmpty">POSTCARDS HANG HERE</p></div>
+      <div class="cork" id="cork" aria-label="The cork board: postcards pinned up, the newest in the middle"><p class="cork-empty" id="corkEmpty">POSTCARDS GET PINNED HERE</p></div>
       <canvas id="birds"></canvas>
       <canvas id="sendfx"></canvas>
       <div class="wallview" id="wallView" hidden role="dialog" aria-label="The wall: every postcard sent to everyone">
@@ -520,14 +511,7 @@ const inPoly = (px, py, pts) => { let o = false; for (let i = 0, j = pts.length 
 const BIRD_ROWS = {"big":[["...........ooo..................................","...........owdoo................................","...........owwdo................................",".........oodwwwdo...............................",".........owwdwwwdo..............................",".........owwwdwwwdo.............................",".......oowdwwwdwwwdo............................",".......owwwdwwwdwwwo............................","........owwwdwwwdwwwo...........................",".........owwwdwwwdwwwo..........................",".......oowdwwwdwwwdwwwo.........................",".......owwwdwwwdwwwdwwo.........oo..........ooo.","........owwwdwwwdwwwdwo.......ooddo......oooddo.","........odwwwdwwwdwwwdwo.....odddddoo..yodddoo..",".......owwdwwwdwwwdwwwdo.....ossssdddooyyddo....",".......oowwdwwwdwwwdwwwo.....osssssssddddddo....",".........owwdwwwdwwwdwwwo...odsssssdddddddoo....","..........owwdwwwdwwwdwwo...ossssddddddddo......","..........owwwdwwwdwwwdwwooodssssdddddddo.......","..........odwwwdwwwdwwwddsssssssddddddddo.......","..........ooowwwdwwwdwwddsssssssdddddoooo.......",".............owwwdwwwddddsssssssddddo...........",".............odwwwdddddddsssssssssddo...........",".............owddddddddddssssssdoooo............",".............owddddddddddddddooo................","..............oooodddddddddoo...................","..................odddddddo.....................","..................odddddoo......................",".................odddddo........................","................oddddddo........................","...............oddddddddo.......................","..............odddddddddo.......................","..............odddddddddo.......................",".............oddddddddddo.......................","............odddddddddddo.......................","............odddddddddddo.......................","...........oddddddddddddo.......................","...........odddddddddddo........................","...........odwwdwwdwwdoo........................","...........ooowdwwdwwo..........................","..............odwodwo...........................","...............oo.oo............................"],["................................................","................................................","................................................","................................................","................................................","................................................","................................................","................................................","................................................","................................................","................................................","................................oo..............","..............................ooddo.............",".............................odddddoo..y........",".............................ossssdddooyy.......",".............................ossssdoo...........","............................odssdoo.............","............................ossso...............","..........................oodssdo...............","........................oodsssso................",".......................odsssssso................",".....................ooddsssssso................","..................oooddddssssssdoo..............","...............ooodddddddssssssssdooo...........","............oooddddddddddddddddddddddo..........",".........ooowdwdddddddddddddddddddddddoo........",".......oowdwwwdwwwddddddddowddddddddddddo.......","......odwwwdwwwdwwddddddoo.ooodddddddddddo......","....oowwdwwwdwwwdddddddo......odddddddddddo.....","...owdwwwdwwwdwwdddddddo.......odddddddddddo....","...owwdwwwdwwwddddddddddo......oooodddddddddo...","....ooodwwwowwddddddddddo..........oddooddooo...",".......oooo.owddddddddddo...........oo..oo......",".............oddddddddddo.......................","............odddddddddddo.......................","............odddddddddddo.......................","...........oddddddddddddo.......................","...........odddddddddddo........................","...........odwwdwwdwwdoo........................","...........ooowdwwdwwo..........................","..............odwodwo...........................","...............oo.oo............................"]],"small":[[".....oo................",".....owo...............","....owdwo..............","...owdwdwo.............","....owdwdwo............","...owdwdwdwo....o.....o","....owdwdwdo...odo..ooo","...oodwdwdwo..ossdoyyo.",".....odwdwdwo.ossddddo.",".....owdwdwdwossddddo..",".....owwdwdddsssddoo...","......odwddddsssoo.....",".......ooddddooo.......",".........oddo..........","........oddo...........",".......oddddo..........",".......oddddo..........","......odddddo..........",".....odddddo...........",".....oowwdoo...........",".......ooo............."],[".......................",".......................",".......................",".......................",".......................","................o......","...............odo.....","..............ossooy...",".......oooo...oso......",".....oodddo.ooso.......","...ooddddddodsso.......","..oddddddddddsssoo.....","..odddwoodddddddddoo...",".oddooo..oddooodddddo..",".ooo....oddo...odddddo.","oo.....oddddo...oododoo",".......oddddo.....o.o..","......odddddo..........",".....odddddo...........",".....oowwdoo...........",".......ooo............."]]};
 const BIRD_COL = {o: C.ink, d: C.deep, w: C.wing, s: C.sky, y: C.beak, '#': C.deep};
 const silhouette = rows => sprite(rows[0].length, rows.length, set => rows.forEach((r, y) => [...r].forEach((c, x) => { if (BIRD_COL[c]) set(x, y, BIRD_COL[c]); })), null);
-const outlined = c => {   // a one-pixel white edge around the sprite (inside its own canvas)
-  const w = document.createElement('canvas'); w.width = c.width; w.height = c.height; const wx = w.getContext('2d');
-  wx.drawImage(c, 0, 0); wx.globalCompositeOperation = 'source-in'; wx.fillStyle = C.paper; wx.fillRect(0, 0, w.width, w.height);
-  const o = document.createElement('canvas'); o.width = c.width; o.height = c.height; const ox = o.getContext('2d');
-  for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) ox.drawImage(w, dx, dy);
-  ox.drawImage(c, 0, 0); return o;
-};
-const BIRD = BIRD_ROWS.small.map(silhouette).map(outlined), BIG = BIRD_ROWS.big.map(silhouette);
+const BIRD = BIRD_ROWS.small.map(silhouette), BIG = BIRD_ROWS.big.map(silhouette);
 const BW = BIRD[0].width, BH = BIRD[0].height, GW = BIG[0].width, GH = BIG[0].height;
 function envelope(open){
   return sprite(14, 12, set => {
@@ -911,11 +895,10 @@ async function doSend(to){
 
 /* ================= the Mac screen ================= */
 const scene = $('scene'), sky = $('sky'), sx = sky.getContext('2d'), birds = $('birds'), bx = birds.getContext('2d');
-let SW = 160, SH = 100;   // the bird layers (#birds, #sendfx): one pixel = 8 screen pixels, so the bird reads from across the room
+let SW = 320, SH = 200;
 function sizeScene(){
-  const r = scene.getBoundingClientRect(); SW = Math.max(80, Math.round(r.width / 8)); SH = Math.max(50, Math.round(r.height / 8));
-  sky.width = Math.max(160, Math.round(r.width / 4)); sky.height = Math.max(100, Math.round(r.height / 4));
-  birds.width = SW; birds.height = SH; bx.imageSmoothingEnabled = false;
+  const r = scene.getBoundingClientRect(); SW = Math.max(160, Math.round(r.width / 4)); SH = Math.max(100, Math.round(r.height / 4));
+  sky.width = birds.width = SW; sky.height = birds.height = SH; bx.imageSmoothingEnabled = false;
   const sf = $('sendfx'); if (sf){ sf.width = SW; sf.height = SH; }
 }
 const skyClouds = Array.from({length: 7}, (_, i) => ({x: Math.random(), y: .08 + Math.random() * .7, s: .6 + Math.random() * .9, v: .004 + Math.random() * .008}));
@@ -925,7 +908,6 @@ function cloud(x, cx, cy, s){
   x.fillStyle = C.cloud; for (const [ox, oy, r] of blobs){ x.beginPath(); x.arc(Math.round(cx + ox * s), Math.round(cy + oy * s), Math.round(r * s), 0, 7); x.fill(); }
 }
 function drawSky(dt){
-  const SW = sky.width, SH = sky.height;   // the sky has its own (finer) size
   sx.fillStyle = C.sky; sx.fillRect(0, 0, SW, SH);
   const pace = scene.classList.contains('writing') ? .25 : 1;
   for (const c of skyClouds){ c.x += c.v * dt * pace * (reduce ? 0 : 1); if (c.x > 1.15) c.x = -.15; cloud(sx, c.x * SW, c.y * SH, c.s); }
@@ -1079,17 +1061,10 @@ sizeScene(); sizeClouds();
 /* the bird: perched on the hill, or standing on the letter's corner watching it being written */
 let birdState = 'perch';
 const flock = [];
-// the wire: a sag between the poles (in % of #cork: x 0..1 across, height in % of the box), and where things hang on it
-const wireY = x => 12 + 56 * x * (1 - x);
-const WIRE_X = [29, 50, 69, 87];   // the slots, newest first; the bird's spot is left of the first
-function wirePt(xp){   // a point on the wire in bird-layer pixels
-  const sr = scene.getBoundingClientRect(), r = $('cork').getBoundingClientRect(), k = SW / sr.width, x = xp / 100;
-  return [Math.round((r.left - sr.left + r.width * x) * k), Math.round((r.top - sr.top + r.height * wireY(x) / 100) * k)];
-}
-const perchPos = () => { const [x, y] = wirePt(13); return [x - 10, y - BH + 2]; };   // standing on the wire, left of the postcards
+const perchPos = () => [Math.round(SW * .05), Math.round(SH * .665 - BH) + 1];   // on the top of the cork board's frame
 function watchPos(){
   const sr = scene.getBoundingClientRect(), pr = $('rpaper').getBoundingClientRect(), k = SW / sr.width;
-  return [Math.round((pr.right - sr.left) * k - BW - 7), Math.round((pr.top - sr.top) * k - BH + 2)];
+  return [Math.round((pr.right - sr.left) * k - BW - 14), Math.round((pr.top - sr.top) * k - BH + 2)];
 }
 function drawBird(img, x, y, faceLeft){
   if (!faceLeft){ bx.drawImage(img, x, y); return; }
@@ -1115,22 +1090,9 @@ function drawIdleBird(){
     bx.drawImage(MINI[Math.floor(t / 120 + b.seed) % 2], Math.round(x), Math.round(y));
   }
 }
-// the bird flies with the envelope in its feet to where the envelope's top-left should end up (x, y)
-function carryTo(from, x, y, ms){
-  const [fx0, fy0] = from, bx0 = x - 5, by0 = y - 13;
-  return anim(ms, k => { const e = easeInOut(k); bx.clearRect(0, 0, SW, SH);
-    const px = fx0 + (bx0 - fx0) * e, py = fy0 + (by0 - fy0) * e - Math.sin(k * Math.PI) * SH * .06 + Math.sin(k * 9) * 1.5 * (1 - k);
-    bx.drawImage(ENV[0], Math.round(px + 5), Math.round(py + 13)); drawBird(flap(now()), Math.round(px), Math.round(py), bx0 < fx0 && k < .5); });
-}
-// from where it let go, a little hop over to its spot on the wire
-async function hopToPerch(x, y){
-  const [px, py] = perchPos();
-  await anim(500, k => { const e = easeInOut(k); bx.clearRect(0, 0, SW, SH); drawBird(flap(now()), Math.round(x + (px - x) * e), Math.round(y + (py - y) * e - Math.sin(k * Math.PI) * 4), px < x); });
-  bx.clearRect(0, 0, SW, SH); birdState = 'perch';
-}
 async function flyBird(from, to, ms, faceLeft){
   birdState = 'fly';
-  await anim(ms, k => { const e = easeInOut(k); bx.clearRect(0, 0, SW, SH); const x = from[0] + (to[0] - from[0]) * e, y = from[1] + (to[1] - from[1]) * e - Math.sin(k * Math.PI) * 7; drawBird(flap(now()), Math.round(x), Math.round(y), faceLeft); });
+  await anim(ms, k => { const e = easeInOut(k); bx.clearRect(0, 0, SW, SH); const x = from[0] + (to[0] - from[0]) * e, y = from[1] + (to[1] - from[1]) * e - Math.sin(k * Math.PI) * 14; drawBird(flap(now()), Math.round(x), Math.round(y), faceLeft); });
 }
 
 /* ================= delivery and replay ================= */
@@ -1164,25 +1126,20 @@ async function next(){
   const l = queue.shift(); if (!l) return;
   if (rising){ busy = true; await rising; }   // the bird is still catching it
   const held = caught; caught = null;          // it's already holding the envelope: start from there
-  if (l.to && l.to !== '*' && !post.showPrivate){ busy = true; await toMailbox(l, held ? [held.x, held.y] : null); busy = false; if (queue.length) next(); else armIdle(); return; }
+  if (l.to && l.to !== '*' && !post.showPrivate){ busy = true; await toMailbox(l, held ? [held.x - 3, held.y - 2] : null); busy = false; if (queue.length) next(); else armIdle(); return; }
   busy = true; $('replay').disabled = true; $('writeBack').disabled = true; $('wait').hidden = true;
   $('status').textContent = l.to && l.to !== '*' ? `A postcard from ${l.from}★ to ${l.to}★ is on its way.` : `A postcard from ${l.from}★ to everyone is on its way.`;
   const rp = $('rpaper'); rp.classList.remove('open'); $('envunder').classList.remove('show'); prepCard(l);
-  // the bird brings it to the front of the wire (the postcards slide along to make room), clips it on and lands beside it
-  const [wx, wy] = wirePt(WIRE_X[0]), tx = wx - 7, ty = wy + 1;   // where the envelope hangs (top-left), just under the wire
+  // where the envelope should land: the middle of the paper
+  const sr = scene.getBoundingClientRect(), tx = Math.round(SW / 2 - 7), ty = Math.round(SH * .52 - 6);
   birdState = 'fly'; if (!held) sfx.chirp();
-  const room = makeRoom();
-  await carryTo(held ? [held.x, held.y] : [-24, Math.round(SH * .2)], tx, ty, held ? 1100 : 1400);
-  await room;
-  const envEl = clipEnvelope(l); sfx.stamp();
-  await hopToPerch(tx - 5, ty - 13);
-  await sleep(450);
-  // the envelope opens, the postcard comes up out of it and grows, and the empty envelope drops away
-  envEl.innerHTML = ENV_SVG(true); envEl.appendChild(el('span', '', `from ${l.from}★`)); sfx.open(); await sleep(380);
-  rp.classList.add('open'); envEl.classList.add('empty');
-  await cardFromTo(envEl, true);
-  setTimeout(() => envEl.remove(), 600);
-  await sleep(250);
+  const fx0 = held ? held.x : -24, fy0 = held ? held.y : SH * .2;
+  await anim(held ? 1000 : 1300, k => { const e = easeInOut(k); bx.clearRect(0, 0, SW, SH); const px = fx0 + (tx - 6 - fx0) * e, py = fy0 + (ty - 14 - fy0) * e + Math.sin(k * 9) * 3 * (1 - k); bx.drawImage(ENV[0], Math.round(px + 5), Math.round(py + 13)); bx.drawImage(flap(now()), Math.round(px), Math.round(py)); });
+  // drop the envelope and fly away
+  await anim(800, k => { bx.clearRect(0, 0, SW, SH); bx.drawImage(ENV[0], tx, ty); const e = k * k, px = tx - 6 + (SW - tx + 30) * e, py = ty - 14 - SH * .35 * e; bx.drawImage(flap(now()), Math.round(px), Math.round(py)); });
+  sfx.open(); bx.clearRect(0, 0, SW, SH); bx.drawImage(ENV[1], tx, ty); await sleep(350);
+  bx.clearRect(0, 0, SW, SH); birdState = 'perch';
+  rp.classList.add('open'); $('envunder').classList.add('show'); await sleep(550);
   clearTimeout(idleTimer);
   await replay(l);
   await pinUp(l);
@@ -1251,73 +1208,35 @@ async function inkTakesFlight(){
 function time(d){ return d.toLocaleTimeString([], {hour: 'numeric', minute: '2-digit'}); }
 /* ================= the cork board: postcards pinned up, the newest in the middle ================= */
 // only the newest card carries a notification (the yellow pin and NEW); the rest are just pinned up, and the oldest fall off
-const BOARD_MAX = 4;
+const BOARD_MAX = 5, SLOT_X = [50, 30, 70, 12, 88];
 const hashOf = l => { let h = 7; for (const ch of String(+l.at) + l.from) h = (h * 31 + ch.charCodeAt(0)) | 0; return Math.abs(h); };
 const boardList = () => shelf.filter(l => l.pinned !== false).slice(0, BOARD_MAX);
 const isPrivate = l => !!(l.to && l.to !== '*');
-// a sealed envelope, like the ones on the pen device's "Who is it for?" screen: flap, yellow stamp, the name big
-const ENV_SVG = open => open
-  ? '<svg viewBox="0 0 100 70" preserveAspectRatio="none" aria-hidden="true"><path d="M2 3 L50 -34 L98 3" fill="#EEF5FF" stroke="#1749A8" stroke-width="2.5"/><rect x="78" y="10" width="15" height="19" fill="#FFC21A" stroke="#14357F" stroke-width="2"/></svg>'
-  : '<svg viewBox="0 0 100 70" preserveAspectRatio="none" aria-hidden="true"><path d="M2 3 L50 36 L98 3" fill="none" stroke="#1749A8" stroke-width="2.5"/><rect x="78" y="10" width="15" height="19" fill="#FFC21A" stroke="#14357F" stroke-width="2"/><rect x="83" y="16" width="5" height="6" fill="#fff"/></svg>';
-function placeOnWire(b, i){ const x = WIRE_X[i] / 100; b.style.left = WIRE_X[i] + '%'; b.style.top = (wireY(x) - 1.5) + '%'; }
-function hangCard(l, i, drop){
-  const priv = isPrivate(l), h = hashOf(l);
-  const b = el('button', 'cork-card' + (i === 0 ? ' new' : '') + (priv ? ' sealed' : '') + (drop ? ' drop' : ''));
-  b.type = 'button'; placeOnWire(b, i); b.style.zIndex = 20 - i;
-  b.style.setProperty('--r', ((h >> 4) % 9 - 4) + 'deg');
-  if (priv){   // sealed: an envelope with who it's for, never the picture
-    b.innerHTML = ENV_SVG(false); b.appendChild(el('span', '', `${l.to}★`));
-    b.setAttribute('aria-label', `Sealed postcard from ${l.from} for ${l.to}, ${time(l.at)}`);
-  } else {
-    b.appendChild(thumbOf(l));
-    b.setAttribute('aria-label', `Postcard from ${l.from}, ${time(l.at)}. Play the front again`);
-  }
-  b.onclick = () => openPinned(l, b);
-  b._letter = l; return b;
-}
 function renderBoard(drop){
   const box = $('cork'); box.querySelectorAll('.cork-card').forEach(c => c.remove());
   const list = boardList(); $('corkEmpty').hidden = list.length > 0;
-  list.forEach((l, i) => box.appendChild(hangCard(l, i, l === drop)));
-}
-// make room at the front: every postcard slides one along the wire (swinging), and the last one drops off the end
-function makeRoom(){
-  const cards = [...$('cork').querySelectorAll('.cork-card')];
-  cards.forEach((c, i) => {
-    c.classList.remove('new', 'drop'); c.style.zIndex = 19 - i;
-    if (i + 1 >= BOARD_MAX){ c.classList.add('fall'); return; }
-    placeOnWire(c, i + 1); c.classList.remove('slide'); void c.offsetWidth; c.classList.add('slide');
+  list.forEach((l, i) => {
+    const h = hashOf(l), priv = isPrivate(l);
+    const b = el('button', 'cork-card' + (i === 0 ? ' new' : '') + (priv ? ' sealed' : '') + (l === drop ? ' drop' : ''));
+    b.type = 'button'; b.style.left = SLOT_X[i] + '%'; b.style.top = (52 + (h % 7) - 3) + '%'; b.style.zIndex = 20 - i;
+    b.style.setProperty('--r', ((h >> 4) % 11 - 5) + 'deg');
+    if (priv){   // sealed: an envelope with who it's for, never the picture
+      b.innerHTML = '<svg viewBox="0 0 100 70" preserveAspectRatio="none" aria-hidden="true"><path d="M2 3 L50 40 L98 3" fill="none" stroke="#1749A8" stroke-width="2.5"/><rect x="78" y="44" width="15" height="17" fill="none" stroke="#2F86EB" stroke-width="2"/></svg>';
+      b.appendChild(el('span', '', `for ${l.to}★`));
+      b.setAttribute('aria-label', `Sealed postcard from ${l.from} for ${l.to}, ${time(l.at)}`);
+    } else {
+      b.appendChild(thumbOf(l));
+      b.setAttribute('aria-label', `Postcard from ${l.from}, ${time(l.at)}. Play the front again`);
+    }
+    b.onclick = () => openPinned(l, b);
+    box.appendChild(b);
   });
-  $('corkEmpty').hidden = true;
-  return sleep(reduce ? 0 : 700);
 }
-// the envelope the bird clips onto the wire (in the first slot) while the postcard is on its way out of it
-function clipEnvelope(l){
-  const b = el('div', 'cork-card sealed new drop'); placeOnWire(b, 0); b.style.zIndex = 21;
-  b.style.setProperty('--r', '-5deg'); b.innerHTML = ENV_SVG(false);
-  b.appendChild(el('span', '', isPrivate(l) ? `${l.to}★` : `from ${l.from}★`));
-  $('cork').appendChild(b); return b;
-}
-// the postcard grows out of the envelope on the wire (and later shrinks back into the same spot)
-function cardFromTo(el0, toBig){
-  const rp = $('rpaper'), a = el0.getBoundingClientRect(), p = rp.getBoundingClientRect();
-  const dx = (a.left + a.width / 2) - (p.left + p.width / 2), dy = (a.top + a.height / 2) - (p.top + p.height / 2), sc = Math.max(.1, a.width / rp.offsetWidth);
-  const small = `translate(calc(-50% + ${Math.round(dx)}px), calc(-50% + ${Math.round(dy)}px)) scale(${sc.toFixed(3)}) rotate(-4deg)`, big = 'translate(-50%, -50%) scale(1) rotate(-1.5deg)';
-  if (reduce) return Promise.resolve(null);
-  const an = rp.animate([{transform: toBig ? small : big, opacity: 1}, {transform: toBig ? big : small, opacity: 1}], {duration: toBig ? 650 : 550, easing: toBig ? 'cubic-bezier(.2,1.15,.5,1)' : 'cubic-bezier(.5,0,.8,.4)', fill: 'forwards'});
-  return an.finished.then(() => { if (toBig) an.cancel(); return an; }, () => null);
-}
-async function pinUp(l){   // the card shrinks back down onto the wire and hangs there with the NEW clip
-  l.pinned = true;
-  const box = $('cork'); box.querySelectorAll('.cork-card').forEach(c => c.remove());
-  const list = boardList(); $('corkEmpty').hidden = list.length > 0;
-  let mine = null;
-  list.forEach((m, i) => { const b = hangCard(m, i, false); if (m === l){ mine = b; b.style.visibility = 'hidden'; } box.appendChild(b); });
-  const rp = $('rpaper'), an = mine ? await cardFromTo(mine, false) : null;
-  rp.style.transition = 'none'; rp.classList.remove('open'); $('envunder').classList.remove('show');
-  if (an) an.cancel(); void rp.offsetWidth; rp.style.transition = '';
-  if (mine){ mine.style.visibility = ''; mine.classList.add('drop'); }
-  sfx.stamp(); await sleep(500);
+async function pinUp(l){   // the card goes off the big screen and is pinned to the board
+  $('rpaper').classList.remove('open'); $('envunder').classList.remove('show');
+  await sleep(300);
+  l.pinned = true; renderBoard(l); sfx.stamp();
+  await sleep(500);
 }
 function openPinned(l, card){
   sfx.tap();
@@ -1579,16 +1498,23 @@ function renderWall(){
 }
 function cubbyOf(n){ return $('wall').querySelector(`[data-name="${CSS.escape(String(n).toLowerCase())}"]`); }
 /* the bird flies a sealed letter into someone's mailbox on the wall */
-async function toMailbox(l, from){   // a private postcard: the bird hangs it on the wire as a sealed envelope "for Name"
+async function toMailbox(l, from){
   addName(l.to); renderWall();
-  const [wx, wy] = wirePt(WIRE_X[0]), tx = wx - 7, ty = wy + 1;
+  const box = $('cork');
+  const sr = scene.getBoundingClientRect(), k = SW / sr.width;
+  let tx = Math.round(SW / 2 - 7), ty = Math.round(SH * .85);
+  if (box){ const r = box.getBoundingClientRect(); tx = Math.round((r.left + r.width / 2 - sr.left) * k - 7); ty = Math.round((r.top + r.height * .35 - sr.top) * k - 10); }
   $('status').textContent = `${l.from}★ sent a postcard to ${l.to}★.`;
+  const [fx0, fy0] = from || [-24, Math.round(SH * .2)];
   birdState = 'fly'; if (!from) sfx.chirp(); $('wait').hidden = true; hideTutorial();
-  const room = makeRoom();
-  await carryTo(from || [-24, Math.round(SH * .2)], tx, ty, from ? 1100 : 1400);
-  await room;
+  await anim(1300, q => { const e = easeInOut(q); bx.clearRect(0, 0, SW, SH);
+    const x = fx0 + (tx - 8 - fx0) * e, y = fy0 + (ty - 19 - fy0) * e - Math.sin(q * Math.PI) * SH * .12;
+    bx.drawImage(ENV[0], Math.round(x + 8), Math.round(y + 15)); drawBird(flap(now()), Math.round(x), Math.round(y), tx < fx0); });
+  // the envelope slips into the slot and the bird flies off
+  await anim(650, q => { bx.clearRect(0, 0, SW, SH); bx.drawImage(ENV[0], tx, Math.round(ty + q * 10)); const e = q * q;
+    drawBird(flap(now()), Math.round(tx - 8 + (SW - tx + 30) * e), Math.round(ty - 19 - SH * .4 * e), false); });
+  bx.clearRect(0, 0, SW, SH); birdState = 'perch'; sfx.open();
   l.pinned = true; renderBoard(l); sfx.stamp();
-  await hopToPerch(tx - 5, ty - 13);
   if (!present() && same(l.to, name) && devView === 'home') showView('home');
 }
 
@@ -1781,16 +1707,16 @@ async function sendCatch(){
   birdState = 'fly';
   await anim(1000, k => {
     // up from below, slowing to a stop, shrinking from twice its size as it goes up and away
-    const e = 1 - (1 - k) ** 3, sc = 1.5 - .5 * e, w = Math.round(14 * sc), h = Math.round(12 * sc);
+    const e = 1 - (1 - k) ** 3, sc = 2 - e, w = Math.round(14 * sc), h = Math.round(12 * sc);
     const ey = Math.round(SH + 4 + (ay - SH - 4) * e), ex = Math.round(ax + 7 - w / 2);
     x.clearRect(0, 0, SW, SH);
     x.fillStyle = C.paper; x.globalAlpha = .75;   // wind streaks under it
-    for (let i = 0; i < 4; i++) x.fillRect(ex + 2 + i * Math.round(w / 4), ey + h + 1 + (i % 2) * 2, 1, Math.round(12 * (1 - k)));
+    for (let i = 0; i < 4; i++) x.fillRect(ex + 2 + i * Math.round(w / 4), ey + h + 2 + (i % 2) * 4, 1, Math.round(30 * (1 - k)));
     x.globalAlpha = 1; x.drawImage(ENV[0], ex, ey, w, h);
     // the bird sets off a moment later and arrives just as the envelope stops
     const kb = Math.max(0, (k - .2) / .8), eb = easeInOut(kb);
     bx.clearRect(0, 0, SW, SH);
-    drawBird(flap(now()), Math.round(from[0] + (tx - from[0]) * eb), Math.round(from[1] + (ty - from[1]) * eb - Math.sin(kb * Math.PI) * 9), tx < from[0] && kb < .5);
+    drawBird(flap(now()), Math.round(from[0] + (tx - from[0]) * eb), Math.round(from[1] + (ty - from[1]) * eb - Math.sin(kb * Math.PI) * 18), tx < from[0] && kb < .5);
   });
   x.clearRect(0, 0, SW, SH); sfx.chirp();
   caught = {x: tx, y: ty};   // got it: hover with it until the postcard arrives
