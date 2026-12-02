@@ -1124,14 +1124,17 @@ function deliver(l){
 }
 async function next(){
   const l = queue.shift(); if (!l) return;
-  if (l.to && l.to !== '*' && !post.showPrivate){ busy = true; await toMailbox(l, null); busy = false; if (queue.length) next(); else armIdle(); return; }
+  if (rising){ busy = true; await rising; }   // the bird is still catching it
+  const held = caught; caught = null;          // it's already holding the envelope: start from there
+  if (l.to && l.to !== '*' && !post.showPrivate){ busy = true; await toMailbox(l, held ? [held.x - 3, held.y - 2] : null); busy = false; if (queue.length) next(); else armIdle(); return; }
   busy = true; $('replay').disabled = true; $('writeBack').disabled = true; $('wait').hidden = true;
   $('status').textContent = l.to && l.to !== '*' ? `A postcard from ${l.from}★ to ${l.to}★ is on its way.` : `A postcard from ${l.from}★ to everyone is on its way.`;
   const rp = $('rpaper'); rp.classList.remove('open'); $('envunder').classList.remove('show'); prepCard(l);
   // where the envelope should land: the middle of the paper
   const sr = scene.getBoundingClientRect(), tx = Math.round(SW / 2 - 7), ty = Math.round(SH * .52 - 6);
-  birdState = 'fly'; sfx.chirp();
-  await anim(1300, k => { const e = easeInOut(k); bx.clearRect(0, 0, SW, SH); const px = -24 + (tx - 6 + 24) * e, py = SH * .2 + (ty - 14 - SH * .2) * e + Math.sin(k * 9) * 3 * (1 - k); bx.drawImage(ENV[0], Math.round(px + 5), Math.round(py + 13)); bx.drawImage(flap(now()), Math.round(px), Math.round(py)); });
+  birdState = 'fly'; if (!held) sfx.chirp();
+  const fx0 = held ? held.x : -24, fy0 = held ? held.y : SH * .2;
+  await anim(held ? 1000 : 1300, k => { const e = easeInOut(k); bx.clearRect(0, 0, SW, SH); const px = fx0 + (tx - 6 - fx0) * e, py = fy0 + (ty - 14 - fy0) * e + Math.sin(k * 9) * 3 * (1 - k); bx.drawImage(ENV[0], Math.round(px + 5), Math.round(py + 13)); bx.drawImage(flap(now()), Math.round(px), Math.round(py)); });
   // drop the envelope and fly away
   await anim(800, k => { bx.clearRect(0, 0, SW, SH); bx.drawImage(ENV[0], tx, ty); const e = k * k, px = tx - 6 + (SW - tx + 30) * e, py = ty - 14 - SH * .35 * e; bx.drawImage(flap(now()), Math.round(px), Math.round(py)); });
   sfx.open(); bx.clearRect(0, 0, SW, SH); bx.drawImage(ENV[1], tx, ty); await sleep(350);
@@ -1503,7 +1506,7 @@ async function toMailbox(l, from){
   if (box){ const r = box.getBoundingClientRect(); tx = Math.round((r.left + r.width / 2 - sr.left) * k - 7); ty = Math.round((r.top + r.height * .35 - sr.top) * k - 10); }
   $('status').textContent = `${l.from}★ sent a postcard to ${l.to}★.`;
   const [fx0, fy0] = from || [-24, Math.round(SH * .2)];
-  birdState = 'fly'; sfx.chirp(); $('wait').hidden = true; hideTutorial();
+  birdState = 'fly'; if (!from) sfx.chirp(); $('wait').hidden = true; hideTutorial();
   await anim(1300, q => { const e = easeInOut(q); bx.clearRect(0, 0, SW, SH);
     const x = fx0 + (tx - 8 - fx0) * e, y = fy0 + (ty - 19 - fy0) * e - Math.sin(q * Math.PI) * SH * .12;
     bx.drawImage(ENV[0], Math.round(x + 8), Math.round(y + 15)); drawBird(flap(now()), Math.round(x), Math.round(y), tx < fx0); });
@@ -1686,24 +1689,50 @@ function liveEvent(j){
   }
   liveStatus();
 }
-// the postcard was folded and pushed up on the pen device: the same envelope rises up through the
-// scene and out of the top, then the bird brings it back down as the delivery
-async function sendRise(){
+// the postcard was folded and tossed up to the bird on the pen device: here too the envelope pops up from
+// the bottom of the sky, the bird flies over and catches it at the top of its arc, and holds it until the
+// postcard itself arrives; then the delivery starts from right there (caught / rising, used by next())
+let caught = null, rising = null;
+function sendRise(){ if (!rising) rising = sendCatch().finally(() => { rising = null; }); }
+async function sendCatch(){
   wallInterrupt();
   for (let i = 0; i < 15 && busy; i++) await sleep(100);   // the wall steps aside first
   if (busy) return;
   if (live.on){ liveStop(true); $('rpaper').classList.remove('open'); $('envunder').classList.remove('show'); scene.classList.remove('writing'); }
-  const c = $('sendfx'), x = c.getContext('2d'), ex = Math.round(SW / 2 - 14);   // drawn twice the usual size
+  const c = $('sendfx'), x = c.getContext('2d');
   x.imageSmoothingEnabled = false; sfx.send();
-  if (reduce){ x.clearRect(0, 0, SW, SH); return; }
-  await anim(1300, k => {
-    const e = k * k * (3 - 2 * k), y = Math.round(SH + 4 - (SH + 60) * e), wob = Math.round(Math.sin(k * 14) * 3 * (1 - k));
+  const ax = Math.round(SW / 2 - 7), ay = Math.round(SH * .26);   // where the envelope tops out
+  const tx = ax - 5, ty = ay - 13;                                 // the bird, holding it there
+  const from = birdState === 'watch' ? watchPos() : perchPos();
+  birdState = 'fly';
+  await anim(1000, k => {
+    // up from below, slowing to a stop, shrinking from twice its size as it goes up and away
+    const e = 1 - (1 - k) ** 3, sc = 2 - e, w = Math.round(14 * sc), h = Math.round(12 * sc);
+    const ey = Math.round(SH + 4 + (ay - SH - 4) * e), ex = Math.round(ax + 7 - w / 2);
     x.clearRect(0, 0, SW, SH);
-    x.fillStyle = C.paper;   // wind streaks under it
-    for (let i = 0; i < 5; i++){ const len = Math.round(8 + 34 * Math.sin(k * Math.PI)); x.globalAlpha = .75; x.fillRect(ex + 3 + i * 6, y + 28 + (i % 2) * 7, 1, len); }
-    x.globalAlpha = 1; x.drawImage(ENV[0], ex + wob, y, 28, 24);
+    x.fillStyle = C.paper; x.globalAlpha = .75;   // wind streaks under it
+    for (let i = 0; i < 4; i++) x.fillRect(ex + 2 + i * Math.round(w / 4), ey + h + 2 + (i % 2) * 4, 1, Math.round(30 * (1 - k)));
+    x.globalAlpha = 1; x.drawImage(ENV[0], ex, ey, w, h);
+    // the bird sets off a moment later and arrives just as the envelope stops
+    const kb = Math.max(0, (k - .2) / .8), eb = easeInOut(kb);
+    bx.clearRect(0, 0, SW, SH);
+    drawBird(flap(now()), Math.round(from[0] + (tx - from[0]) * eb), Math.round(from[1] + (ty - from[1]) * eb - Math.sin(kb * Math.PI) * 18), tx < from[0] && kb < .5);
   });
-  x.clearRect(0, 0, SW, SH);
+  x.clearRect(0, 0, SW, SH); sfx.chirp();
+  caught = {x: tx, y: ty};   // got it: hover with it until the postcard arrives
+  const hold = (async () => {
+    const t0 = now();
+    while (caught && now() - t0 < 8000){
+      const y = ty + Math.round(Math.sin(now() / 180) * 1.5);
+      bx.clearRect(0, 0, SW, SH); bx.drawImage(ENV[0], tx + 5, y + 13); bx.drawImage(flap(now()), tx, y);
+      await new Promise(r => requestAnimationFrame(r));
+    }
+    if (!caught) return;   // the delivery took over
+    caught = null;          // nothing came (the cable or radio missed it): fly off with it
+    await anim(800, k => { const e = k * k; bx.clearRect(0, 0, SW, SH); const px = tx + (SW - tx + 30) * e, py = ty - SH * .3 * e; bx.drawImage(ENV[0], Math.round(px + 5), Math.round(py + 13)); bx.drawImage(flap(now()), Math.round(px), Math.round(py)); });
+    bx.clearRect(0, 0, SW, SH); if (!busy) birdState = 'perch';
+  })();
+  void hold;
 }
 function liveBegin(j, side){
   live.on = true; live.from = String(j.from || ''); live.to = String(j.to || '*'); live.side = side;

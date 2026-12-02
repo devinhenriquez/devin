@@ -844,34 +844,103 @@ void showHome() {
   if (turn) pageTurn(paintHomeStrip); else skyCompose(Rc{0, 0, 480, 320}, 0);
   skyT0 = millis();   // the sky starts moving once it's all there
 }
-// each person gets their own badge color (the same every time), so names are easy to tell apart at a glance
-uint16_t personColor(const std::string& n) { uint32_t h = 7; for (char c : n) h = h * 31 + (uint8_t)tolower(c); const uint8_t k[5] = {2, 4, 5, 6, 7}; return PAL[k[h % 5]]; }
-void nameCard(const Box& b, const std::string& n, int id) {
-  frameBox(b);
-  const int cx = b.x + 24, cy = b.y + b.h / 2;
-  tft.fillCircle(cx, cy, 15, personColor(n)); tft.drawCircle(cx, cy, 15, DEEP);
-  char ini[2] = {(char)toupper(n.empty() ? '?' : n[0]), 0};
-  text(ini, cx, cy + 1, PAPER, &fonts::Font4, textdatum_t::middle_center);
-  char l[20]; snprintf(l, sizeof l, "%s*", n.c_str());
-  text(l, b.x + 46, cy + 1, INK, n.size() <= 6 ? &fonts::Font4 : &fonts::Font2, textdatum_t::middle_left);
-  btns.push_back(std::make_pair(b, id));
+// "Who is it for?" in one of two looks (choose with PICK_STYLE):
+//   0 = a street of mailboxes, a name on each; tap one and its yellow flag goes up
+//   1 = a stack of addressed envelopes; the people you wrote to last have a yellow stamp
+const int PICK_STYLE = 0;
+// a classic mailbox from the side: domed top, door at the front (left) with a yellow handle, on a post
+const char* MAILBOX[19] = {
+  "....oooooooooooooo....", "..oowwwwwwwwwwwwwwoo..", ".owwbbbbbbbbbbbbbbbbo.", ".owbbbbbbbbbbbbbbbbbo.",
+  "obbobbbbbbbbbbbbbbbbbo", "obbobbbbbbbbbbbbbbbbbo", "oybobbbbbbbbbbbbbbbbbo", "obbobbbbbbbbbbbbbbbbbo",
+  "obbobbbbbbbbbbbbbbbbbo", "obbobbbbbbbbbbbbbbbbbo", "obbodddddddddddddddddo", "oooooooooooooooooooooo",
+  "........oddo..........", "........oddo..........", "........oddo..........", "........oddo..........",
+  "........oddo..........", "........oddo..........", "......oooooooo........"};
+// flag: 0 down (along the side), 1 halfway, 2 up. The box sits 3 pixels down so the raised flag fits above it.
+void drawMailbox(int x, int y, int S, int flag) {
+  tft.fillRect(x, y, 22 * S, 22 * S, SCREEN);
+  const int oy = y + 3 * S;
+  for (int r = 0; r < 19; r++) for (int c = 0; c < 22; c++) {
+    char ch = MAILBOX[r][c]; if (ch == '.') continue;
+    tft.fillRect(x + c * S, oy + r * S, S, S, ch == 'o' ? INK : ch == 'b' ? SKY : ch == 'd' ? DEEP : ch == 'y' ? BEAK : PAPER);
+  }
+  auto px = [&](int c, int r, uint16_t col) { tft.fillRect(x + c * S, oy + r * S, S, S, col); };
+  if (flag == 0) { for (int c = 13; c <= 18; c++) px(c, 6, INK); for (int c = 18; c <= 20; c++) for (int r = 5; r <= 7; r++) px(c, r, BEAK); }
+  else if (flag == 1) { for (int i = 0; i <= 5; i++) px(15 + i, 6 - i, INK); for (int c = 19; c <= 21; c++) for (int r = -1; r <= 1; r++) px(c, r, BEAK); }
+  else { for (int r = -3; r <= 6; r++) px(15, r, INK); for (int c = 16; c <= 19; c++) for (int r = -3; r <= -1; r++) px(c, r, BEAK); }
 }
+// a tiny cork board with a pinned card, for EVERYONE (it goes up on the Mac's cork board)
+void drawCork(int x, int y) {
+  tft.fillRect(x, y, 34, 24, INK); tft.fillRect(x + 2, y + 2, 30, 20, PAL[6]);
+  tft.fillRect(x + 9, y + 6, 16, 12, PAPER); tft.drawRect(x + 9, y + 6, 16, 12, DEEP); tft.fillRect(x + 16, y + 4, 3, 3, BEAK);
+}
+// a pixel line of 2x2 dots (for the envelope's flap)
+void dotLine(int x0, int y0, int x1, int y1, uint16_t col) {
+  int n = std::max(abs(x1 - x0), abs(y1 - y0)) / 2; if (n < 1) n = 1;
+  for (int i = 0; i <= n; i++) tft.fillRect(x0 + (x1 - x0) * i / n, y0 + (y1 - y0) * i / n, 2, 2, col);
+}
+void drawEnvelopeCard(const Box& b, const char* name, bool recent, bool lit) {
+  tft.fillRect(b.x + 3, b.y + 3, b.w, b.h, DEEP);   // hard shadow, like the buttons
+  tft.fillRect(b.x, b.y, b.w, b.h, lit ? SKY : PAPER);
+  tft.drawRect(b.x, b.y, b.w, b.h, DEEP); tft.drawRect(b.x + 1, b.y + 1, b.w - 2, b.h - 2, DEEP);
+  const bool slim = b.h < 50; const int fold = slim ? 10 : std::min(b.h / 2, 28);
+  dotLine(b.x + 3, b.y + 3, b.x + b.w / 2, b.y + fold, lit ? PAPER : LINEC); dotLine(b.x + b.w / 2, b.y + fold, b.x + b.w - 5, b.y + 3, lit ? PAPER : LINEC);
+  const int sx = b.x + b.w - 24, sy = b.y + 7;   // the stamp
+  if (recent) { tft.fillRect(sx, sy, 16, 18, BEAK); tft.drawRect(sx, sy, 16, 18, INK); tft.fillRect(sx + 5, sy + 6, 6, 6, PAPER); }
+  else for (int i = 0; i < 16; i += 4) { tft.fillRect(sx + i, sy, 2, 1, LINEC); tft.fillRect(sx + i, sy + 17, 2, 1, LINEC); tft.fillRect(sx, sy + i, 1, 2, LINEC); tft.fillRect(sx + 15, sy + i, 1, 2, LINEC); }
+  text(name, b.x + b.w / 2, b.y + b.h - (slim ? 11 : 17), lit ? PAPER : INK, strlen(name) <= 8 ? &fonts::Font4 : &fonts::Font2, textdatum_t::middle_center);
+}
+Box pickBox(int i) {
+  return PICK_STYLE == 0 ? Box{20 + (i % 3) * 150, 88 + (i / 3) * 90, 140, 86}
+                         : Box{20 + (i % 3) * 150, 94 + (i / 3) * 84, 140, 72};
+}
+void drawPickTile(const Box& b, const std::string& n, bool recent, bool on) {
+  char l[20]; snprintf(l, sizeof l, "%s*", n.c_str());
+  if (PICK_STYLE == 0) {
+    tft.fillRect(b.x, b.y, b.w, b.h, SCREEN);
+    drawMailbox(b.x + b.w / 2 - 33, b.y, 3, on ? 2 : 0);
+    text(l, b.x + b.w / 2, b.y + b.h - 6, INK, n.size() <= 8 ? &fonts::Font4 : &fonts::Font2, textdatum_t::middle_center);
+  } else drawEnvelopeCard(b, l, recent, on);
+}
+std::vector<int> pickRecent;   // the name indexes with a recent postcard from you
 void drawPick() {
   screen = TOPICK; btns.clear(); heading("Who is it for?");
-  text("Only they get the message. The picture goes on the big screen.", 240, 40, DEEP, &fonts::Font0, textdatum_t::middle_center);
-  addBtn({20, 52, 440, 38}, "EVERYONE  (the big screen)", true, B_EVERYONE);
+  // EVERYONE: the big screen (the Mac's cork board)
+  const Box ev{20, 42, 440, 38};
+  if (PICK_STYLE == 0) {
+    tft.fillRect(ev.x + 3, ev.y + 3, ev.w, ev.h, DEEP); tft.fillRect(ev.x, ev.y, ev.w, ev.h, SKY);
+    tft.drawRect(ev.x, ev.y, ev.w, ev.h, DEEP); tft.drawRect(ev.x + 1, ev.y + 1, ev.w - 2, ev.h - 2, DEEP);
+    drawCork(ev.x + 10, ev.y + 7);
+    text("EVERYONE", ev.x + 56, ev.y + ev.h / 2 + 1, PAPER, &fonts::Font4, textdatum_t::middle_left);
+    text("pinned up on the big screen", ev.x + ev.w - 12, ev.y + ev.h / 2 + 1, PAPER, &fonts::Font2, textdatum_t::middle_right);
+  } else drawEnvelopeCard(ev, "Everyone  (the big screen)", true, true);
+  btns.push_back(std::make_pair(ev, (int)B_EVERYONE));
   std::vector<int> others; for (int i = 0; i < (int)names.size(); i++) if (!same(names[i], me)) others.push_back(i);
   // the people you've written to most recently come first
   auto lastTo = [](const std::string& n) { int r = -1; for (auto& m : mail) if (same(m.from, me) && same(m.to, n)) r = std::max(r, m.num); return r; };
   std::stable_sort(others.begin(), others.end(), [&](int a, int b) { return lastTo(names[a]) > lastTo(names[b]); });
   const int per = 6; int pages = std::max(1, (int)((others.size() + per - 1) / per)); page %= pages;
   if (others.empty()) text("Nobody else has signed in yet.", 240, 160, DEEP, &fonts::Font2, textdatum_t::middle_center);
+  pickRecent.clear();
   for (int i = 0; i < per; i++) {
     int k = page * per + i; if (k >= (int)others.size()) break;
-    nameCard({20 + (i % 3) * 150, 100 + (i / 3) * 76, 140, 64}, names[others[k]], B_NAME + others[k]);
+    const std::string& n = names[others[k]]; bool recent = lastTo(n) >= 0;
+    if (recent) pickRecent.push_back(others[k]);
+    Box b = pickBox(i); drawPickTile(b, n, recent, false); btns.push_back(std::make_pair(b, B_NAME + others[k]));
   }
-  addBtn({20, 268, 180, 40}, "BACK", false, B_BACK);
-  if (pages > 1) addBtn({320, 268, 140, 40}, "MORE NAMES", false, B_MORE);
+  addBtn({20, 276, 180, 36}, "BACK", false, B_BACK);
+  if (pages > 1) addBtn({320, 276, 140, 36}, "MORE NAMES", false, B_MORE);
+}
+// tapping a name: its mailbox flag goes up (or its envelope lights up) before the postcard opens
+void pickTap(int id) {
+  for (auto& bi : btns) if (bi.second == id) {
+    const std::string& n = names[id - B_NAME];
+    bool recent = std::find(pickRecent.begin(), pickRecent.end(), id - B_NAME) != pickRecent.end();
+    if (PICK_STYLE == 0) {   // the flag swings up in two steps
+      const Box& b = bi.first; const int x = b.x + b.w / 2 - 33, y = b.y;
+      drawMailbox(x, y, 3, 1); delay(90); drawMailbox(x, y, 3, 2); delay(280);
+    } else { drawPickTile(bi.first, n, recent, true); delay(220); }
+    return;
+  }
 }
 void showPick() { drawPick(); }
 void startWriting(const std::string& to) {
@@ -1243,8 +1312,11 @@ void sendTo(const std::string& to) {   // the quick way (no folding): used by th
 // ----- 5. fold and push: SEND opens this. Drag up on the card and it folds in thirds into an envelope,
 // then push the envelope up off the top of the screen to send it. Let go early and it unfolds again.
 const Box bFoldBack{8, 276, 116, 38}, bFoldTap{356, 276, 116, 38};
-const int FOLD_S = 6, FOLD_EW = 14 * FOLD_S, FOLD_EH = 12 * FOLD_S, FOLD_EX = 240 - FOLD_EW / 2, FOLD_EY = 96;
+const int FOLD_S = 4, FOLD_EW = 14 * FOLD_S, FOLD_EH = 12 * FOLD_S, FOLD_EX = 240 - FOLD_EW / 2, FOLD_EY = 116;
+// the bird waits at the top of the screen; the envelope fits in its feet at (bird + 5S, bird + 13S)
+const int FOLD_BX = FOLD_EX - 5 * FOLD_S, FOLD_BY = 6, FOLD_BW = 24 * FOLD_S, FOLD_BH = 21 * FOLD_S, FOLD_GRAB = 13 * FOLD_S;
 const int FOLD_THIRD = PH / 3;
+int foldBirdY = -1000; Rc foldBirdPrev{0, 0, 0, 0};
 int foldStage = 0, foldY0 = 0, foldLastY = 0, foldPushY0 = 0, foldEnvY = FOLD_EY, foldBtn = 0, foldArrow = -1;
 bool foldDown = false, foldTapShown = false; uint32_t foldLift = 0, foldIdle = 0;
 std::string foldTo() { return presetTo.size() ? presetTo : std::string("*"); }
@@ -1261,7 +1333,7 @@ void enterFold() {
   tft.fillRect(0, 0, PX - 2, 320, SCREEN); tft.fillRect(PX + PW + 2, 0, 480 - PX - PW - 2, 320, SCREEN);
   tft.fillRect(0, PY + PH + 2, 480, 320 - PY - PH - 2, SCREEN);
   crease(PY + FOLD_THIRD); crease(PY + 2 * FOLD_THIRD);
-  foldStage = 0; foldDown = false; foldLift = 0; foldEnvY = FOLD_EY; foldArrow = -1; foldIdle = millis();
+  foldStage = 0; foldDown = false; foldLift = 0; foldEnvY = FOLD_EY; foldArrow = -1; foldIdle = millis(); foldBirdY = -1000;
   foldButtons(); foldHint("FOLD IT: DRAG UP");
 }
 void foldDraw(int stage) {
@@ -1290,9 +1362,25 @@ void foldDraw(int stage) {
     std::string n = foldTo() == "*" ? std::string("Everyone") : foldTo();
     char l[24]; snprintf(l, sizeof l, "To %s*", n.c_str());
     text(l, 240, FOLD_EY + FOLD_EH + 22, INK, &fonts::Font4, textdatum_t::middle_center);
-    foldHint("NOW PUSH IT UP TO SEND");
     foldPushY0 = foldLastY; foldEnvY = FOLD_EY;
+    // the bird swoops in from the left and waits above the envelope
+    uint32_t b0 = millis(); Rc pr{0, 0, 0, 0};
+    for (;;) {
+      float k = (millis() - b0) / 520.0f; if (k > 1) k = 1; float e = easeInOut(k);
+      int x = (int)(-FOLD_BW + (FOLD_BX + FOLD_BW) * e), y = (int)(FOLD_BY + 40 * sinf(e * PI) * (1 - e));
+      tft.startWrite(); if (pr.w) tft.fillRect(pr.x, pr.y, pr.w, pr.h, SCREEN); drawBirdF(wingsUp(), x, y, FOLD_S, FOLD_S); tft.endWrite();
+      pr = Rc{x, y, FOLD_BW, FOLD_BH}; if (k >= 1) break; delay(12);
+    }
+    foldBirdPrev = pr; foldBirdY = FOLD_BY;
+    foldHint("PUSH IT UP TO THE BIRD");
   }
+}
+void foldBirdAt(int y, bool up) {
+  tft.startWrite();
+  tft.fillRect(foldBirdPrev.x, foldBirdPrev.y, foldBirdPrev.w, foldBirdPrev.h, SCREEN);
+  if (foldEnvY < foldBirdPrev.y + foldBirdPrev.h) drawSprite(env, FOLD_EX, foldEnvY, FOLD_S);
+  drawBirdF(up, FOLD_BX, y, FOLD_S, FOLD_S); tft.endWrite();
+  foldBirdPrev = Rc{FOLD_BX, y, FOLD_BW, FOLD_BH}; foldBirdY = y;
 }
 void foldEnvAt(int y) {   // move the envelope, wiping only the strip it left
   if (y == foldEnvY) return;
@@ -1300,34 +1388,49 @@ void foldEnvAt(int y) {   // move the envelope, wiping only the strip it left
   if (y < foldEnvY) tft.fillRect(FOLD_EX, y + FOLD_EH, FOLD_EW, foldEnvY - y, SCREEN);
   else tft.fillRect(FOLD_EX, foldEnvY, FOLD_EW, y - foldEnvY, SCREEN);
   drawSprite(env, FOLD_EX, y, FOLD_S); tft.endWrite(); foldEnvY = y;
+  if (foldBirdY > -1000 && y < foldBirdY + FOLD_BH) drawBirdF(wingsUp(), FOLD_BX, foldBirdY, FOLD_S, FOLD_S);   // the bird stays in front
 }
-// it's away: the envelope shoots off the top with wind streaks, the bird sweeps by, and the Mac takes over
-void foldLaunch() {
+// it's away. tossed: the envelope flies up and the bird dips down to catch it in mid-air.
+// Otherwise it was pushed right up into the bird's feet. Either way the bird flies off with it.
+void foldLaunch(bool toss) {
   const std::string to = foldTo();
   skyFree();
   Serial.printf("LOG send: %u points, heap free %u, largest block %u\n", (unsigned)pts.size(), (unsigned)ESP.getFreeHeap(), (unsigned)ESP.getMaxAllocHeap());
   std::string j = letterJson(me, to);
   char m[96]; snprintf(m, sizeof m, "{\"e\":\"send\",\"from\":\"%s\",\"to\":\"%s\"}", me.c_str(), to.c_str()); liveSend(m);
-  tft.fillRect(0, FOLD_EY + FOLD_EH, 480, 60, SCREEN);   // the "To" line
-  uint32_t a = millis(); const int y0 = foldEnvY;
+  tft.fillRect(0, FOLD_EY + FOLD_EH + 4, 480, 40, SCREEN);   // the "To" line
+  const int S = FOLD_S;
+  int by = foldBirdY;
+  if (toss) {   // up it goes, and the bird dives a little to meet it
+    const int e0 = foldEnvY, dip = 16, meetEnv = FOLD_BY + dip + FOLD_GRAB;
+    uint32_t a = millis(); Rc prev{FOLD_EX, e0, FOLD_EW, FOLD_EH};
+    for (;;) {
+      float k = (millis() - a) / 240.0f; if (k > 1) k = 1;
+      float e = 1 - (1 - k) * (1 - k);   // fast, then slowing as it reaches the bird
+      int ey = (int)(e0 + (meetEnv - e0) * e); by = FOLD_BY + (int)(dip * e);
+      tft.startWrite();
+      tft.fillRect(prev.x, prev.y, prev.w, prev.h, SCREEN); tft.fillRect(foldBirdPrev.x, foldBirdPrev.y, foldBirdPrev.w, foldBirdPrev.h, SCREEN);
+      for (int i = 0; i < 3; i++) tft.fillRect(FOLD_EX + 12 + i * 14, ey + FOLD_EH + 6 + (i % 2) * 8, 3, (int)(30 * (1 - k)), SKY);   // wind
+      drawSprite(env, FOLD_EX, ey, S); drawBirdF(true, FOLD_BX, by, S, S);
+      tft.endWrite();
+      prev = Rc{FOLD_EX, ey, FOLD_EW, FOLD_EH + 40}; foldBirdPrev = Rc{FOLD_BX, by, FOLD_BW, FOLD_BH};
+      if (k >= 1) break; delay(10);
+    }
+    tft.fillRect(prev.x, prev.y, prev.w, prev.h, SCREEN);
+  }
+  // caught! it holds on for a moment, then flies off up and to the right with it
+  tft.startWrite(); tft.fillRect(foldBirdPrev.x, foldBirdPrev.y, foldBirdPrev.w, foldBirdPrev.h + FOLD_EH, SCREEN); tft.fillRect(FOLD_EX, foldEnvY, FOLD_EW, FOLD_EH, SCREEN);
+  drawCarry(true, FOLD_BX, by, S); tft.endWrite();
+  foldHint("CAUGHT IT!"); delay(260);
+  uint32_t a = millis(); Rc prev{FOLD_BX, by, FOLD_BW, FOLD_GRAB + FOLD_EH};
   for (;;) {
-    float k = (millis() - a) / 300.0f; if (k > 1) k = 1;
-    int y = (int)(y0 + (-FOLD_EH - 20 - y0) * k * k);
-    tft.startWrite(); tft.fillRect(FOLD_EX - 30, std::max(0, y), FOLD_EW + 60, 320 - std::max(0, y) - 50, SCREEN);
-    drawSprite(env, FOLD_EX, y, FOLD_S);
-    for (int i = 0; i < 4; i++) { int sx = FOLD_EX + 8 + i * 22, len = 20 + (int)(60 * k); tft.fillRect(sx, y + FOLD_EH + 10 + (i % 2) * 14, 3, len, SKY); }
-    tft.endWrite();
-    if (k >= 1) break; delay(12);
+    float k = (millis() - a) / 620.0f; if (k > 1) k = 1; float e = k * k;
+    int x = (int)(FOLD_BX + 340 * e), y = (int)(by + 18 * sinf(k * PI) - 160 * e);
+    tft.startWrite(); tft.fillRect(prev.x, std::max(0, prev.y), prev.w, prev.h, SCREEN);
+    drawCarry(wingsUp(), x, y, S); tft.endWrite();
+    prev = Rc{x, y, FOLD_BW, FOLD_GRAB + FOLD_EH}; if (k >= 1) break; delay(12);
   }
-  tft.fillRect(0, 0, 480, 270, SCREEN);
-  a = millis(); Rc prev{0, 0, 0, 0}; const int S = 3;
-  for (;;) {   // the bird sweeps across the top, as if it caught it
-    float k = (millis() - a) / 650.0f; if (k > 1) k = 1;
-    int x = (int)(-80 + 640 * k), y = (int)(70 - sinf(k * PI) * 50);
-    tft.startWrite(); if (prev.w) tft.fillRect(prev.x, prev.y, prev.w, prev.h, SCREEN);
-    drawBirdF(wingsUp(), x, y, S, S); tft.endWrite(); prev = Rc{x, y, 24 * S, 21 * S};
-    if (k >= 1) break; delay(14);
-  }
+  foldBirdY = -1000;
   finishSend(to, j);
 }
 // the arrows beside the card bob up, so it's clear which way to drag
@@ -1354,7 +1457,11 @@ void foldTick(bool t, int x, int y) {
     if (foldStage < 3) {
       int dy = foldY0 - y, want = dy > 130 ? 3 : dy > 80 ? 2 : dy > 35 ? 1 : 0;
       while (foldStage < want) foldDraw(++foldStage);
-    } else foldEnvAt(FOLD_EY - std::max(0, std::min(FOLD_EY + FOLD_EH, foldPushY0 - y)));
+    } else {
+      int ey = FOLD_EY - std::max(0, std::min(FOLD_EY, foldPushY0 - y));
+      if (ey <= foldBirdY + FOLD_GRAB + 4) { foldEnvAt(foldBirdY + FOLD_GRAB); foldLaunch(false); return; }   // pushed right up to it
+      foldEnvAt(ey);
+    }
     return;
   }
   if (foldDown) {
@@ -1364,13 +1471,17 @@ void foldTick(bool t, int x, int y) {
     if (foldBtn == 1) { screen = WRITE; drawWriting(); return; }
     if (foldBtn == 2) { sendTo(foldTo()); return; }
     if (foldStage == 3) {
-      if (foldPushY0 - foldLastY > 70) { foldLaunch(); return; }
-      while (foldEnvY < FOLD_EY) { foldEnvAt(std::min(FOLD_EY, foldEnvY + 12)); delay(12); }   // not far enough: it drops back
-      foldHint("PUSH HARDER: ALL THE WAY UP");
+      if (foldPushY0 - foldLastY > 18) { foldLaunch(true); return; }   // a flick up: toss it, the bird catches it
+      while (foldEnvY < FOLD_EY) { foldEnvAt(std::min(FOLD_EY, foldEnvY + 12)); delay(12); }   // barely moved: it drops back
+      foldHint("PUSH IT UP TO THE BIRD");
     } else if (foldStage > 0) enterFold();   // let go early: it unfolds
     return;
   }
   if (foldStage < 3) foldArrows();
+  else if (foldBirdY > -1000) {   // the bird hovers, bobbing and flapping, while it waits
+    int y = FOLD_BY + (int)lroundf(sinf(millis() / 260.0f) * 3);
+    static uint32_t lastB = 0; if (millis() - lastB > 40) { lastB = millis(); foldBirdAt(y, wingsUp()); }
+  }
   if (!foldTapShown && millis() - foldIdle > 6000) { foldTapShown = true; foldButtons(); }
 }
 // ---------- reading a letter ----------
@@ -1532,7 +1643,7 @@ void handleButton(int id) {
     if (id == B_EVERYONE) startWriting("*");
     else if (id == B_BACK) { page = 0; showHome(); }
     else if (id == B_MORE) { page++; showPick(); }
-    else if (id >= B_NAME && id < B_LETTER) startWriting(names[id - B_NAME]);
+    else if (id >= B_NAME && id < B_LETTER) { pickTap(id); startWriting(names[id - B_NAME]); }
   } else if (screen == READ) {
     if (id == B_WRITEBACK) startWriting(reading.from);
     else if (id == B_DONE) { page = 0; showHome(); }
