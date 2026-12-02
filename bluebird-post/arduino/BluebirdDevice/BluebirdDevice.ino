@@ -412,9 +412,11 @@ void blankCard() {
 }
 // the back of a postcard: lines for the message, a divider, address lines and a dashed stamp box
 std::string addrTo;   // who the card on screen is addressed to (written on its address lines)
-void drawBackDecor() {
+// withName: false when only a small erased spot is being patched and it doesn't touch the name (drawing
+// text is slow, and erasing calls this for every dot, so drawing it each time froze the board on FLIP)
+void drawBackDecor(bool withName) {
   for (int y = 76; y <= 244; y += 42) tft.fillRect(PX + 12, PY + y, 212, 2, LINEC);   // five wide lines: write big
-  if (!addrTo.empty()) {   // addressed like a real postcard, so it's clear who gets it
+  if (withName && !addrTo.empty()) {   // addressed like a real postcard, so it's clear who gets it
     std::string n = addrTo == "*" ? std::string("Everyone") : addrTo;
     text("TO", PX + 252, PY + 124, SKY, &fonts::Font2, textdatum_t::middle_left);
     text(n.c_str(), PX + 252, PY + 146, INK, n.size() <= 7 ? &fonts::Font4 : &fonts::Font2, textdatum_t::middle_left);
@@ -429,7 +431,10 @@ void paintRect(int x0, int y0, int x1, int y1, uint8_t c) {
   if (x0 > x1 || y0 > y1) return;
   for (int y = y0; y <= y1; y++) for (int x = x0; x <= x1; x++) cset(x, y, c);
   tft.fillRect(PX + x0, PY + y0, x1 - x0 + 1, y1 - y0 + 1, PAL[c]);
-  if (onBack && c == 0) { tft.setClipRect(PX + x0, PY + y0, x1 - x0 + 1, y1 - y0 + 1); drawBackDecor(); tft.clearClipRect(); }   // erasing keeps the printed lines
+  if (onBack && c == 0) {   // erasing keeps the printed lines (and the name, only if the eraser touched it)
+    const bool name = x1 >= 248 && x0 <= 370 && y1 >= 110 && y0 <= 162;
+    tft.setClipRect(PX + x0, PY + y0, x1 - x0 + 1, y1 - y0 + 1); drawBackDecor(name); tft.clearClipRect();
+  }
 }
 void inkDot(int x, int y, int s, uint8_t c) { int h = s / 2; paintRect(x - h, y - h, x - h + s - 1, y - h + s - 1, c); }
 void inkLine(const Pt& a, const Pt& b, int s, uint8_t c) {
@@ -450,6 +455,9 @@ inline void bset(std::vector<uint8_t>& v, int i) { v[i >> 3] |= (uint8_t)(1 << (
 void floodFill(int x, int y, uint8_t c, bool animate) {
   if (x < 0 || x >= PW || y < TOPY || y >= PH) return;
   const uint8_t target = cget(x, y); if (target == c) return;
+  // a fill needs three work maps (about 37 KB). If the memory isn't there, skip it rather than crash the board
+  if (ESP.getMaxAllocHeap() < (uint32_t)BITS + 2048 || ESP.getFreeHeap() < (uint32_t)BITS * 3 + 20000) {
+    Serial.printf("LOG fill skipped: heap free %u, largest block %u\n", (unsigned)ESP.getFreeHeap(), (unsigned)ESP.getMaxAllocHeap()); return; }
   std::vector<uint8_t> thick(BITS, 0), region(BITS, 0), prev(BITS, 0);
   // the outline thickened by GAP_R in every direction (prev holds the sideways pass first)
   for (int yy = TOPY; yy < PH; yy++) for (int xx = 0; xx < PW; xx++)
@@ -504,7 +512,7 @@ void applyStroke(const std::vector<Pt>& P, const Stroke& s, bool animate) {
 uint8_t curSide() { return onBack ? 1 : 0; }
 bool sideEmpty() { for (auto& s : strokes) if (s.side == curSide()) return false; return true; }
 void redrawInk() { for (auto& s : strokes) if (s.side == curSide()) applyStroke(pts, s, false); }
-void blankSideTab(const char* label) { blankCard(); if (onBack) drawBackDecor(); drawTabFor(label); }
+void blankSideTab(const char* label) { blankCard(); if (onBack) drawBackDecor(true); drawTabFor(label); }
 void sideLabel(char* l, size_t n) { if (presetTo == "*") snprintf(l, n, "To everyone"); else snprintf(l, n, "To %s*", presetTo.c_str()); }
 void blankSide() { char l[28]; sideLabel(l, sizeof l); blankSideTab(l); }
 void drawPrompt() {   // on a blank side: what to do there
@@ -522,7 +530,7 @@ void drawPrompt() {   // on a blank side: what to do there
 void drawPrompt();
 // puts the card back after the palette, from the color map (no need to replay the strokes)
 void restoreCard() {
-  tft.fillRect(PX, PY, PW, PH, PAPER); if (onBack) drawBackDecor();
+  tft.fillRect(PX, PY, PW, PH, PAPER); if (onBack) drawBackDecor(true);
   tft.startWrite();
   for (int y = TOPY; y < PH; y++) {
     int x = 0;
@@ -553,6 +561,7 @@ void needBothSides() {
 }
 void liveFlip();
 void flipCard() {
+  Serial.printf("LOG flip: %u points, heap free %u, largest block %u\n", (unsigned)pts.size(), (unsigned)ESP.getFreeHeap(), (unsigned)ESP.getMaxAllocHeap());
   paletteOpen = false; sideSize[curSide()] = sizeIdx;
   flipAnim(); onBack = !onBack; liveFlip();
   sizeIdx = sideSize[curSide()];
@@ -866,6 +875,7 @@ void drawPick() {
 }
 void showPick() { drawPick(); }
 void startWriting(const std::string& to) {
+  skyFree();   // the home sky's pictures (about 50 KB) aren't needed while writing: fills need that memory
   presetTo = to; addrTo = to; pts.clear(); strokes.clear(); t0 = 0; tool = PEN; onBack = true; sideSize[0] = 0; sideSize[1] = 0; sizeIdx = sideSize[1]; screen = WRITE; btns.clear(); pageTurn(paintWriteStrip); liveStart();
 }
 void signIn(const std::string& n) {
@@ -1470,6 +1480,7 @@ void offerErase() {
 void setup() {
   Serial.begin(SERIAL_BAUD);
   tft.init(); tft.setRotation(1); tft.setBrightness(255);
+  pts.reserve(MAX_PTS); strokes.reserve(400);   // set aside once, so the drawing never has to grow (and break up) memory later
   SKY = tft.color565(0x2F, 0x86, 0xEB); DEEP = tft.color565(0x17, 0x49, 0xA8); INK = tft.color565(0x14, 0x35, 0x7F);
   PAPER = tft.color565(0xFF, 0xFF, 0xFF); LINEC = tft.color565(0xC9, 0xDE, 0xF8); SCREEN = tft.color565(0xDC, 0xEB, 0xFC);
   BEAK = tft.color565(0xFF, 0xC2, 0x1A); WING = tft.color565(0x22, 0x70, 0xD6);
