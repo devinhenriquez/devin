@@ -165,7 +165,7 @@ header .sub{font-size:14px;color:var(--deep);opacity:.75;flex:1;min-width:12rem}
 .waves{position:absolute;right:30%;top:9%;width:16%;aspect-ratio:3/1;pointer-events:none;opacity:.8}
 .rpaper canvas{position:absolute;inset:0;width:100%;height:100%}
 .rpaper .nametab{font-size:clamp(9px,1.9cqw,18px)}
-#birds{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+#birds,#sendfx{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;image-rendering:pixelated}
 .wait{position:absolute;left:0;right:0;bottom:8%;text-align:center;color:var(--paper);font-size:clamp(13px,2.4cqw,20px);text-shadow:2px 2px 0 var(--deep)}
 .mac-foot{display:flex;flex-wrap:wrap;gap:10px;align-items:center;padding:12px}
 .btn{font-size:13px;color:var(--paper);background:var(--sky);border:2px solid var(--deep);padding:8px 14px;box-shadow:3px 3px 0 var(--deep)}
@@ -438,6 +438,7 @@ body.present .envunder{width:16%;left:9%;top:58%}
       <div class="wall" id="wall" aria-label="Mailboxes"></div>
       <div class="cork" id="cork" aria-label="The cork board: postcards pinned up, the newest in the middle"><p class="cork-empty" id="corkEmpty">POSTCARDS GET PINNED HERE</p></div>
       <canvas id="birds"></canvas>
+      <canvas id="sendfx"></canvas>
       <div class="wallview" id="wallView" hidden role="dialog" aria-label="The wall: every postcard sent to everyone">
         <div class="wv-head"><h3>THE WALL</h3><span id="wvCount"></span></div>
         <div class="wv-grid" id="wvGrid"></div>
@@ -898,6 +899,7 @@ let SW = 320, SH = 200;
 function sizeScene(){
   const r = scene.getBoundingClientRect(); SW = Math.max(160, Math.round(r.width / 4)); SH = Math.max(100, Math.round(r.height / 4));
   sky.width = birds.width = SW; sky.height = birds.height = SH; bx.imageSmoothingEnabled = false;
+  const sf = $('sendfx'); if (sf){ sf.width = SW; sf.height = SH; }
 }
 const skyClouds = Array.from({length: 7}, (_, i) => ({x: Math.random(), y: .08 + Math.random() * .7, s: .6 + Math.random() * .9, v: .004 + Math.random() * .008}));
 function cloud(x, cx, cy, s){
@@ -1668,6 +1670,7 @@ function liveTabs(){
 function liveEvent(j){
   if (!j || typeof j !== 'object') return;
   if (j.e === 'end'){ liveStop(false); return; }
+  if (j.e === 'send'){ sendRise(); return; }
   if (j.e !== 'end') wallInterrupt();   // someone is drawing: the wall steps aside
   if (busy || !$('reply').hidden){ if (live.on) liveStop(true); return; }   // a delivery, a replay or a reply has the screen
   clearTimeout(live.timer); live.timer = setTimeout(() => liveStop(false), 20000);   // the device went quiet: put the card away
@@ -1682,6 +1685,25 @@ function liveEvent(j){
     if (j.e === 'tap') live.bursts.push({x, y, ink: live.ink, t: now()});
   }
   liveStatus();
+}
+// the postcard was folded and pushed up on the pen device: the same envelope rises up through the
+// scene and out of the top, then the bird brings it back down as the delivery
+async function sendRise(){
+  wallInterrupt();
+  for (let i = 0; i < 15 && busy; i++) await sleep(100);   // the wall steps aside first
+  if (busy) return;
+  if (live.on){ liveStop(true); $('rpaper').classList.remove('open'); $('envunder').classList.remove('show'); scene.classList.remove('writing'); }
+  const c = $('sendfx'), x = c.getContext('2d'), ex = Math.round(SW / 2 - 14);   // drawn twice the usual size
+  x.imageSmoothingEnabled = false; sfx.send();
+  if (reduce){ x.clearRect(0, 0, SW, SH); return; }
+  await anim(1300, k => {
+    const e = k * k * (3 - 2 * k), y = Math.round(SH + 4 - (SH + 60) * e), wob = Math.round(Math.sin(k * 14) * 3 * (1 - k));
+    x.clearRect(0, 0, SW, SH);
+    x.fillStyle = C.paper;   // wind streaks under it
+    for (let i = 0; i < 5; i++){ const len = Math.round(8 + 34 * Math.sin(k * Math.PI)); x.globalAlpha = .75; x.fillRect(ex + 3 + i * 6, y + 28 + (i % 2) * 7, 1, len); }
+    x.globalAlpha = 1; x.drawImage(ENV[0], ex + wob, y, 28, 24);
+  });
+  x.clearRect(0, 0, SW, SH);
 }
 function liveBegin(j, side){
   live.on = true; live.from = String(j.from || ''); live.to = String(j.to || '*'); live.side = side;

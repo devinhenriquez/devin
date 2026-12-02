@@ -5,7 +5,7 @@
   The flow, all on this device:
     1. WHO ARE YOU?   tap your name, or I'M NEW to type it on the keyboard
     2. YOUR MAILBOX   postcards addressed to you; tap one and it draws itself stroke by stroke
-    3. POSTCARD +     pick who it's for: EVERYONE (opens on the big screen) or one person
+    3. WRITE TO...    pick who it's for: EVERYONE (opens on the big screen) or one person
     4. MAKE IT        the back first: write your message; then FLIP and design the front
                       (pen, fill, eraser, stamps, 4 sizes, 8 ink pots); then SEND
   Postcards to a person are kept on this device until they sign in and look at them.
@@ -120,7 +120,7 @@ bool onBack = true;   // which side of the postcard is showing
 uint32_t t0 = 0; bool drawing = false, wasTouch = false;
 
 // ---------- people and mail ----------
-enum Screen : uint8_t { WHO, TYPE, HOME, WRITE, TOPICK, READ };
+enum Screen : uint8_t { WHO, TYPE, HOME, WRITE, TOPICK, READ, FOLD };
 Screen screen = WHO;
 std::vector<std::string> names;     // everyone who has signed in or been written to
 std::string me;                     // who is using the device right now
@@ -354,12 +354,13 @@ bool needFlip() { return sideHasInk(curSide()) && !sideHasInk(1 - curSide()); }
 int flipDx = 0;   // the FLIP button's wiggle offset
 void drawSend() {
   bool on = hasInk(), half = !on && (sideHasInk(0) || sideHasInk(1));
-  tft.fillRect(bSend.x, bSend.y, bSend.w, bSend.h, on ? SKY : LINEC);
+  // ready: solid blue. Not yet: white with a blue outline and mid-blue words, clearly off but still readable
+  tft.fillRect(bSend.x, bSend.y, bSend.w, bSend.h, on ? SKY : PAPER);
   tft.drawRect(bSend.x, bSend.y, bSend.w, bSend.h, DEEP); tft.drawRect(bSend.x + 1, bSend.y + 1, bSend.w - 2, bSend.h - 2, DEEP);
-  drawIcon(ICON_SEND, bSend.x + (bSend.w - 24) / 2, bSend.y + (half ? 14 : 20), 3, PAPER);
+  drawIcon(ICON_SEND, bSend.x + (bSend.w - 24) / 2, bSend.y + (half ? 14 : 20), 3, on ? PAPER : SKY);
   if (half) { text("FLIP", bSend.x + bSend.w / 2, bSend.y + 52, INK, &fonts::Font0, textdatum_t::middle_center);
               text("FIRST", bSend.x + bSend.w / 2, bSend.y + 64, INK, &fonts::Font0, textdatum_t::middle_center); }
-  else text("SEND", bSend.x + bSend.w / 2, bSend.y + 60, PAPER, &fonts::Font0, textdatum_t::middle_center);
+  else text("SEND", bSend.x + bSend.w / 2, bSend.y + 60, on ? PAPER : SKY, &fonts::Font0, textdatum_t::middle_center);
   if (screen == WRITE) drawFlip();
 }
 void drawFlip() {
@@ -381,7 +382,7 @@ void drawSteps() {
 }
 void drawTools() {
   tft.fillRect(0, 0, PX - 3, 320, SCREEN);   // the left column is different on each side
-  if (onBack) { toolButton(bPenB, ICON_PEN, tool == PEN, "PEN"); toolButton(bEraseB, ICON_ERASE, tool == ERASE, "ERASER"); }
+  if (onBack) { toolButton(bPenB, ICON_PEN, tool == PEN, "PEN"); toolButton(bEraseB, ICON_ERASE, tool == ERASE, "ERASE"); }
   else {
     toolButton(bPen, ICON_PEN, tool == PEN, "PEN"); toolButton(bFill, ICON_FILL, tool == FILL, "FILL");
     toolButton(bErase, ICON_ERASE, tool == ERASE, "ERASE"); toolButton(bStamp, ICON_STAMP, tool == STAMP, "STAMP");
@@ -410,8 +411,14 @@ void blankCard() {
   tft.drawRect(PX - 2, PY - 2, PW + 4, PH + 4, DEEP); tft.drawRect(PX - 1, PY - 1, PW + 2, PH + 2, DEEP);
 }
 // the back of a postcard: lines for the message, a divider, address lines and a dashed stamp box
+std::string addrTo;   // who the card on screen is addressed to (written on its address lines)
 void drawBackDecor() {
   for (int y = 76; y <= 244; y += 42) tft.fillRect(PX + 12, PY + y, 212, 2, LINEC);   // five wide lines: write big
+  if (!addrTo.empty()) {   // addressed like a real postcard, so it's clear who gets it
+    std::string n = addrTo == "*" ? std::string("Everyone") : addrTo;
+    text("TO", PX + 252, PY + 124, SKY, &fonts::Font2, textdatum_t::middle_left);
+    text(n.c_str(), PX + 252, PY + 146, INK, n.size() <= 7 ? &fonts::Font4 : &fonts::Font2, textdatum_t::middle_left);
+  }
   tft.fillRect(PX + 236, PY + 34, 2, 216, LINEC);
   for (int y = 150; y <= 214; y += 32) tft.fillRect(PX + 250, PY + y, 114, 2, LINEC);
   for (int x = 300; x < 360; x += 6) { tft.fillRect(PX + x, PY + 32, 3, 2, LINEC); tft.fillRect(PX + x, PY + 95, 3, 2, LINEC); }
@@ -812,7 +819,7 @@ void showHome() {
   homeSub = sub;
   auto add = [](Box b, const std::string& l, uint8_t style, int id, bool isNew) { homeItems.push_back(HomeItem{b, l, style, isNew}); btns.push_back(std::make_pair(b, id)); };
   if (mine.empty()) {
-    add({150, 166, 180, 64}, "POSTCARD +", 1, B_WRITE, false);
+    add({150, 166, 180, 64}, "WRITE TO...", 1, B_WRITE, false);
     add({170, 244, 140, 40}, "NOT YOU?", 0, B_NOTYOU, false);
   } else {
     const int per = 3; int pages = std::max(1, (int)((mine.size() + per - 1) / per)); page %= pages;
@@ -820,7 +827,7 @@ void showHome() {
       int k = page * per + i; if (k >= (int)mine.size()) break;
       add({90, 70 + i * 44, 300, 38}, "From " + mine[k].from + "*", 0, B_LETTER + mine[k].num, !mine[k].read);
     }
-    add({90, 206, 180, 50}, "POSTCARD +", 1, B_WRITE, false);
+    add({90, 206, 180, 50}, "WRITE TO...", 1, B_WRITE, false);
     add({280, 206, 110, 50}, "NOT YOU?", 0, B_NOTYOU, false);
     if (pages > 1) add({170, 266, 140, 36}, "MORE", 0, B_MORE, false);
   }
@@ -828,23 +835,38 @@ void showHome() {
   if (turn) pageTurn(paintHomeStrip); else skyCompose(Rc{0, 0, 480, 320}, 0);
   skyT0 = millis();   // the sky starts moving once it's all there
 }
+// each person gets their own badge color (the same every time), so names are easy to tell apart at a glance
+uint16_t personColor(const std::string& n) { uint32_t h = 7; for (char c : n) h = h * 31 + (uint8_t)tolower(c); const uint8_t k[5] = {2, 4, 5, 6, 7}; return PAL[k[h % 5]]; }
+void nameCard(const Box& b, const std::string& n, int id) {
+  frameBox(b);
+  const int cx = b.x + 24, cy = b.y + b.h / 2;
+  tft.fillCircle(cx, cy, 15, personColor(n)); tft.drawCircle(cx, cy, 15, DEEP);
+  char ini[2] = {(char)toupper(n.empty() ? '?' : n[0]), 0};
+  text(ini, cx, cy + 1, PAPER, &fonts::Font4, textdatum_t::middle_center);
+  char l[20]; snprintf(l, sizeof l, "%s*", n.c_str());
+  text(l, b.x + 46, cy + 1, INK, n.size() <= 6 ? &fonts::Font4 : &fonts::Font2, textdatum_t::middle_left);
+  btns.push_back(std::make_pair(b, id));
+}
 void drawPick() {
   screen = TOPICK; btns.clear(); heading("Who is it for?");
-  addBtn({20, 44, 440, 40}, "EVERYONE  (the big screen)", true, B_EVERYONE);
+  text("Only they get the message. The picture goes on the big screen.", 240, 40, DEEP, &fonts::Font0, textdatum_t::middle_center);
+  addBtn({20, 52, 440, 38}, "EVERYONE  (the big screen)", true, B_EVERYONE);
   std::vector<int> others; for (int i = 0; i < (int)names.size(); i++) if (!same(names[i], me)) others.push_back(i);
-  const int per = 9; int pages = std::max(1, (int)((others.size() + per - 1) / per)); page %= pages;
-  if (others.empty()) text("Nobody else has signed in yet.", 240, 150, DEEP, &fonts::Font2, textdatum_t::middle_center);
+  // the people you've written to most recently come first
+  auto lastTo = [](const std::string& n) { int r = -1; for (auto& m : mail) if (same(m.from, me) && same(m.to, n)) r = std::max(r, m.num); return r; };
+  std::stable_sort(others.begin(), others.end(), [&](int a, int b) { return lastTo(names[a]) > lastTo(names[b]); });
+  const int per = 6; int pages = std::max(1, (int)((others.size() + per - 1) / per)); page %= pages;
+  if (others.empty()) text("Nobody else has signed in yet.", 240, 160, DEEP, &fonts::Font2, textdatum_t::middle_center);
   for (int i = 0; i < per; i++) {
     int k = page * per + i; if (k >= (int)others.size()) break;
-    char l[20]; snprintf(l, sizeof l, "%s*", names[others[k]].c_str());
-    addBtn({20 + (i % 3) * 150, 96 + (i / 3) * 54, 136, 44}, l, false, B_NAME + others[k]);
+    nameCard({20 + (i % 3) * 150, 100 + (i / 3) * 76, 140, 64}, names[others[k]], B_NAME + others[k]);
   }
   addBtn({20, 268, 180, 40}, "BACK", false, B_BACK);
   if (pages > 1) addBtn({320, 268, 140, 40}, "MORE NAMES", false, B_MORE);
 }
 void showPick() { drawPick(); }
 void startWriting(const std::string& to) {
-  presetTo = to; pts.clear(); strokes.clear(); t0 = 0; tool = PEN; onBack = true; sideSize[0] = 0; sideSize[1] = 0; sizeIdx = sideSize[1]; screen = WRITE; btns.clear(); pageTurn(paintWriteStrip); liveStart();
+  presetTo = to; addrTo = to; pts.clear(); strokes.clear(); t0 = 0; tool = PEN; onBack = true; sideSize[0] = 0; sideSize[1] = 0; sizeIdx = sideSize[1]; screen = WRITE; btns.clear(); pageTurn(paintWriteStrip); liveStart();
 }
 void signIn(const std::string& n) {
   me = n; addName(n); page = 0;
@@ -1187,12 +1209,8 @@ void sendAnimation() {
   }
   tft.clearClipRect();
 }
-void sendTo(const std::string& to) {
-  if (!hasInk()) return;
-  skyFree();
-  Serial.printf("LOG send: %u points, heap free %u, largest block %u\n", (unsigned)pts.size(), (unsigned)ESP.getFreeHeap(), (unsigned)ESP.getMaxAllocHeap());
-  std::string j = letterJson(me, to);
-  screen = WRITE; drawWriting(); sendAnimation();
+// after the letter has left: keep it, show where it went, back home
+void finishSend(const std::string& to, std::string& j) {
   storeLetter(j);                       // kept here for the recipient
   bool radio = toMac(j);                // and shown on the Mac
   std::string().swap(j);                // let go of the letter's memory before the home sky is rebuilt
@@ -1203,7 +1221,148 @@ void sendTo(const std::string& to) {
   pts.clear(); strokes.clear(); t0 = 0; presetTo.clear(); page = 0;
   showHome();
 }
+void sendTo(const std::string& to) {   // the quick way (no folding): used by the fold screen's TAP TO SEND fallback too
+  if (!hasInk()) return;
+  skyFree();
+  Serial.printf("LOG send: %u points, heap free %u, largest block %u\n", (unsigned)pts.size(), (unsigned)ESP.getFreeHeap(), (unsigned)ESP.getMaxAllocHeap());
+  std::string j = letterJson(me, to);
+  screen = WRITE; drawWriting(); sendAnimation();
+  finishSend(to, j);
+}
 
+// ----- 5. fold and push: SEND opens this. Drag up on the card and it folds in thirds into an envelope,
+// then push the envelope up off the top of the screen to send it. Let go early and it unfolds again.
+const Box bFoldBack{8, 276, 116, 38}, bFoldTap{356, 276, 116, 38};
+const int FOLD_S = 6, FOLD_EW = 14 * FOLD_S, FOLD_EH = 12 * FOLD_S, FOLD_EX = 240 - FOLD_EW / 2, FOLD_EY = 96;
+const int FOLD_THIRD = PH / 3;
+int foldStage = 0, foldY0 = 0, foldLastY = 0, foldPushY0 = 0, foldEnvY = FOLD_EY, foldBtn = 0, foldArrow = -1;
+bool foldDown = false, foldTapShown = false; uint32_t foldLift = 0, foldIdle = 0;
+std::string foldTo() { return presetTo.size() ? presetTo : std::string("*"); }
+void foldHint(const char* s) { tft.fillRect(128, 278, 224, 34, SCREEN); text(s, 240, 295, DEEP, &fonts::Font2, textdatum_t::middle_center); }
+void foldButtons() {
+  button(bFoldBack, "BACK", false);
+  if (foldTapShown) button(bFoldTap, "TAP TO SEND", true);
+}
+// a dashed crease across the card
+void crease(int y) { for (int x = PX + 6; x < PX + PW - 6; x += 14) { tft.fillRect(x, y - 2, 8, 4, PAPER); tft.fillRect(x + 1, y - 1, 6, 2, DEEP); } }
+void enterFold() {
+  screen = WRITE; drawWriting();   // the card as it is, then everything around it goes away
+  screen = FOLD;
+  tft.fillRect(0, 0, PX - 2, 320, SCREEN); tft.fillRect(PX + PW + 2, 0, 480 - PX - PW - 2, 320, SCREEN);
+  tft.fillRect(0, PY + PH + 2, 480, 320 - PY - PH - 2, SCREEN);
+  crease(PY + FOLD_THIRD); crease(PY + 2 * FOLD_THIRD);
+  foldStage = 0; foldDown = false; foldLift = 0; foldEnvY = FOLD_EY; foldArrow = -1; foldIdle = millis();
+  foldButtons(); foldHint("FOLD IT: DRAG UP");
+}
+void foldDraw(int stage) {
+  const int t3 = FOLD_THIRD;
+  if (stage == 1) {   // the bottom third folds up over the middle
+    tft.fillRect(PX - 2, PY + 2 * t3, PW + 4, PH - 2 * t3 + 2, SCREEN);
+    tft.fillRect(PX, PY + t3, PW, t3, PAPER); tft.drawRect(PX, PY + t3, PW, t3, DEEP); tft.drawRect(PX + 1, PY + t3 + 1, PW - 2, t3 - 2, DEEP);
+    for (int y = PY + t3 + 18; y < PY + 2 * t3 - 8; y += 18) tft.fillRect(PX + 14, y, PW - 28, 1, LINEC);   // the back of the paper
+    foldHint("KEEP GOING: UP!");
+  } else if (stage == 2) {   // the top third folds down: a folded letter
+    tft.fillRect(PX - 2, PY - 2, PW + 4, t3 + 2, SCREEN);
+    tft.fillRect(PX, PY + t3, PW, t3, PAPER); tft.drawRect(PX, PY + t3, PW, t3, DEEP); tft.drawRect(PX + 1, PY + t3 + 1, PW - 2, t3 - 2, DEEP);
+    tft.drawRect(PX + 4, PY + t3 + 4, PW - 8, t3 - 8, LINEC);
+  } else if (stage == 3) {   // it closes up into an envelope
+    tft.fillRect(PX - 2, PY - 2, PW + 4, PH + 4, SCREEN);   // clear what's left of the card's frame
+    uint32_t a = millis(); Rc prev{PX, PY + t3, PW, t3};
+    for (;;) {
+      float k = (millis() - a) / 220.0f; if (k > 1) k = 1; float e = easeInOut(k);
+      int w = (int)(PW + (FOLD_EW - PW) * e), h = (int)(t3 + (FOLD_EH - t3) * e), x = 240 - w / 2, y = (int)(PY + t3 + (FOLD_EY - PY - t3) * e);
+      tft.startWrite(); tft.fillRect(prev.x, prev.y, prev.w, prev.h, SCREEN);
+      tft.fillRect(x, y, w, h, PAPER); tft.drawRect(x, y, w, h, DEEP); tft.drawRect(x + 1, y + 1, w - 2, h - 2, DEEP); tft.endWrite();
+      prev = Rc{x, y, w, h}; if (k >= 1) break; delay(12);
+    }
+    tft.fillRect(prev.x, prev.y, prev.w, prev.h, SCREEN);
+    drawSprite(env, FOLD_EX, FOLD_EY, FOLD_S);
+    std::string n = foldTo() == "*" ? std::string("Everyone") : foldTo();
+    char l[24]; snprintf(l, sizeof l, "To %s*", n.c_str());
+    text(l, 240, FOLD_EY + FOLD_EH + 22, INK, &fonts::Font4, textdatum_t::middle_center);
+    foldHint("NOW PUSH IT UP TO SEND");
+    foldPushY0 = foldLastY; foldEnvY = FOLD_EY;
+  }
+}
+void foldEnvAt(int y) {   // move the envelope, wiping only the strip it left
+  if (y == foldEnvY) return;
+  tft.startWrite();
+  if (y < foldEnvY) tft.fillRect(FOLD_EX, y + FOLD_EH, FOLD_EW, foldEnvY - y, SCREEN);
+  else tft.fillRect(FOLD_EX, foldEnvY, FOLD_EW, y - foldEnvY, SCREEN);
+  drawSprite(env, FOLD_EX, y, FOLD_S); tft.endWrite(); foldEnvY = y;
+}
+// it's away: the envelope shoots off the top with wind streaks, the bird sweeps by, and the Mac takes over
+void foldLaunch() {
+  const std::string to = foldTo();
+  skyFree();
+  Serial.printf("LOG send: %u points, heap free %u, largest block %u\n", (unsigned)pts.size(), (unsigned)ESP.getFreeHeap(), (unsigned)ESP.getMaxAllocHeap());
+  std::string j = letterJson(me, to);
+  char m[96]; snprintf(m, sizeof m, "{\"e\":\"send\",\"from\":\"%s\",\"to\":\"%s\"}", me.c_str(), to.c_str()); liveSend(m);
+  tft.fillRect(0, FOLD_EY + FOLD_EH, 480, 60, SCREEN);   // the "To" line
+  uint32_t a = millis(); const int y0 = foldEnvY;
+  for (;;) {
+    float k = (millis() - a) / 300.0f; if (k > 1) k = 1;
+    int y = (int)(y0 + (-FOLD_EH - 20 - y0) * k * k);
+    tft.startWrite(); tft.fillRect(FOLD_EX - 30, std::max(0, y), FOLD_EW + 60, 320 - std::max(0, y) - 50, SCREEN);
+    drawSprite(env, FOLD_EX, y, FOLD_S);
+    for (int i = 0; i < 4; i++) { int sx = FOLD_EX + 8 + i * 22, len = 20 + (int)(60 * k); tft.fillRect(sx, y + FOLD_EH + 10 + (i % 2) * 14, 3, len, SKY); }
+    tft.endWrite();
+    if (k >= 1) break; delay(12);
+  }
+  tft.fillRect(0, 0, 480, 270, SCREEN);
+  a = millis(); Rc prev{0, 0, 0, 0}; const int S = 3;
+  for (;;) {   // the bird sweeps across the top, as if it caught it
+    float k = (millis() - a) / 650.0f; if (k > 1) k = 1;
+    int x = (int)(-80 + 640 * k), y = (int)(70 - sinf(k * PI) * 50);
+    tft.startWrite(); if (prev.w) tft.fillRect(prev.x, prev.y, prev.w, prev.h, SCREEN);
+    drawBirdF(wingsUp(), x, y, S, S); tft.endWrite(); prev = Rc{x, y, 24 * S, 21 * S};
+    if (k >= 1) break; delay(14);
+  }
+  finishSend(to, j);
+}
+// the arrows beside the card bob up, so it's clear which way to drag
+void foldArrows() {
+  int o = (int)((millis() / 120) % 6); if (o == foldArrow) return;
+  tft.startWrite();
+  for (int side = 0; side < 2; side++) {
+    int x = side ? PX + PW + 8 : 14;
+    tft.fillRect(x, 110, 24, 50, SCREEN);
+    drawIcon(ICON_SEND, x, 130 - o * 3, 3, BEAK);
+  }
+  tft.endWrite(); foldArrow = o;
+}
+void foldTick(bool t, int x, int y) {
+  if (t) {
+    foldLift = 0; foldIdle = millis();
+    if (!foldDown) {
+      foldDown = true; foldY0 = y;
+      foldBtn = bFoldBack.hit(x, y) ? 1 : (foldTapShown && bFoldTap.hit(x, y)) ? 2 : 0;
+      if (foldStage == 3) foldPushY0 = y;
+    }
+    foldLastY = y;
+    if (foldBtn) return;
+    if (foldStage < 3) {
+      int dy = foldY0 - y, want = dy > 130 ? 3 : dy > 80 ? 2 : dy > 35 ? 1 : 0;
+      while (foldStage < want) foldDraw(++foldStage);
+    } else foldEnvAt(FOLD_EY - std::max(0, std::min(FOLD_EY + FOLD_EH, foldPushY0 - y)));
+    return;
+  }
+  if (foldDown) {
+    if (!foldLift) foldLift = millis();
+    if (millis() - foldLift < 70) return;   // a short drop-out mid-drag isn't letting go
+    foldDown = false; foldLift = 0; foldIdle = millis();
+    if (foldBtn == 1) { screen = WRITE; drawWriting(); return; }
+    if (foldBtn == 2) { sendTo(foldTo()); return; }
+    if (foldStage == 3) {
+      if (foldPushY0 - foldLastY > 70) { foldLaunch(); return; }
+      while (foldEnvY < FOLD_EY) { foldEnvAt(std::min(FOLD_EY, foldEnvY + 12)); delay(12); }   // not far enough: it drops back
+      foldHint("PUSH HARDER: ALL THE WAY UP");
+    } else if (foldStage > 0) enterFold();   // let go early: it unfolds
+    return;
+  }
+  if (foldStage < 3) foldArrows();
+  if (!foldTapShown && millis() - foldIdle > 6000) { foldTapShown = true; foldButtons(); }
+}
 // ---------- reading a letter ----------
 Letter reading; char readTab[28];
 void paintReadStrip(int x, int w) { tft.setClipRect(x, 0, w, 320); tft.fillScreen(SCREEN); blankSideTab(readTab); tft.clearClipRect(); }
@@ -1239,7 +1398,7 @@ void showRead(int num) {
   std::string j(f.size(), '\0'); f.read((uint8_t*)&j[0], j.size()); f.close();
   if (!parseLetter(j, reading)) { showHome(); return; }
   screen = READ; btns.clear();
-  snprintf(readTab, sizeof readTab, "From %s*", reading.from.c_str());
+  snprintf(readTab, sizeof readTab, "From %s*", reading.from.c_str()); addrTo = reading.to;
   bool hasFront = false, hasBack = false; for (auto& st : reading.strokes) (st.side ? hasBack : hasFront) = true;
   onBack = !hasFront;
   pageTurn(paintReadStrip);
@@ -1410,7 +1569,7 @@ void doUi(int id) {
     if (strokes.empty()) { pts.clear(); t0 = 0; }
     drawWriting(); }
   else if (id == U_HOME) { liveEnd(); page = 0; presetTo.clear(); showHome(); }
-  else if (id == U_SEND) { if (hasInk()) sendTo(presetTo.size() ? presetTo : std::string("*")); else if (sideHasInk(0) || sideHasInk(1)) needBothSides(); }
+  else if (id == U_SEND) { if (hasInk()) { foldTapShown = false; enterFold(); } else if (sideHasInk(0) || sideHasInk(1)) needBothSides(); }
   else if (id == U_COLOR) { paletteOpen = true; drawPalette(); }
   else if (id >= U_SIZE && id < U_SIZE + 4) { sizeIdx = id - U_SIZE; drawStrip(); }
   else if (id >= U_STAMPK && id < U_STAMPK + 4) { stampIdx = id - U_STAMPK; drawStrip(); }
@@ -1441,6 +1600,10 @@ void loop() {
   if (rxReady) { std::string j(rxBuf.begin(), rxBuf.end()); rxDone = rxId; rxTotal = 0; rxReady = false; mailArrived(j); }
 
   bool t = tft.getTouch(&x, &y);
+  if (screen == FOLD) {
+    if (millis() - lastLiveStart > 5000) liveStart();
+    foldTick(t, x, y); wasTouch = t; delay(8); return;
+  }
   if (screen != WRITE) {
     if (t && !wasTouch) for (size_t i = 0; i < btns.size(); i++) if (btns[i].first.hit(x, y)) { int id = btns[i].second; handleButton(id); break; }
     if (screen == HOME && !t) homeSkyTick();   // the bird flies about while it waits
