@@ -208,6 +208,13 @@ body:not(.backup) #writeBack{display:none}
 .rpaper.flippable .dogear{display:block;animation:earLift 1.2s steps(3) .3s 2}
 .rpaper.flippable .dogear:hover{width:calc(8.5% + var(--curl,0px))}
 .rpaper.flippable{cursor:pointer}
+/* the corner peel: both faces lie flat, the top one is cut along the fold, and the folded-back flap is drawn
+   on a low-resolution canvas (4 screen pixels per pixel) so its edges step like the rest of the pixel art */
+.rpaper.peeling .flipper{transform:none!important;transition:none!important}
+.rpaper.peeling .face{backface-visibility:visible;-webkit-backface-visibility:visible}
+.rpaper.peeling .face.back{transform:none}
+.rpaper.peeling .face.top{z-index:2}
+.peelfx{position:absolute;z-index:4;pointer-events:none;image-rendering:pixelated}
 @keyframes earLift{50%{width:9%}}
 .cardhint{position:absolute;left:50%;transform:translateX(-50%);z-index:6;margin:0;font-family:var(--display);font-size:clamp(10px,1.1cqw,13px);letter-spacing:.06em;color:var(--paper);text-shadow:1px 1px 0 var(--deep),-1px -1px 0 var(--deep);opacity:.9;white-space:nowrap;pointer-events:none;transition:opacity .6s}
 .cork-card.waiting{animation:waitWiggle 1.1s ease-in-out infinite}
@@ -1365,6 +1372,69 @@ function openPinned(l, card){
   if (busy) return; wallInterrupt(); busy = true; $('wait').hidden = true;
   prepCard(l); openFrom(card).then(() => replay(l, true)).then(() => cardMenu(l)).then(() => closeInto(card)).then(() => { busy = false; armIdle(); });
 }
+// the corner peel on the open postcard. Geometry is in the card's own pixels (W x H, before its small tilt): the fold
+// is a line across the card at right angles to its diagonal, at distance t from the top-left corner along it. The top
+// face keeps the part before the fold (clip-path); the part past it is folded back over (its mirror image across the
+// fold), drawn as plain paper with lines on a canvas at 1/4 resolution, so its edges come out as pixel steps.
+function startPeel(rp){
+  const W = rp.offsetWidth, H = rp.offsetHeight, L = 4, a = Math.atan2(H, W), nx = Math.cos(a), ny = Math.sin(a), dmax = W * nx + H * ny;
+  const toBack = !flipper.classList.contains('flipped');
+  const top = flipper.querySelector(toBack ? '.face.front' : '.face.back');
+  rp.classList.add('peeling'); top.classList.add('top');
+  const m = Math.round(W * .22), cv = document.createElement('canvas');
+  cv.className = 'peelfx'; cv.width = Math.ceil((W + 2 * m) / L); cv.height = Math.ceil((H + 2 * m) / L);
+  Object.assign(cv.style, {left: -m + 'px', top: -m + 'px', width: cv.width * L + 'px', height: cv.height * L + 'px'});
+  rp.appendChild(cv); const x = cv.getContext('2d');
+  const d = p => p[0] * nx + p[1] * ny;
+  const clip = (pts, keepBelow, t) => {   // the part of a polygon on one side of the fold (Sutherland-Hodgman)
+    const inside = p => keepBelow ? d(p) <= t : d(p) >= t, out = [];
+    pts.forEach((p, i) => { const q = pts[(i + 1) % pts.length], pi = inside(p), qi = inside(q);
+      if (pi) out.push(p);
+      if (pi !== qi){ const k = (t - d(p)) / (d(q) - d(p)); out.push([p[0] + (q[0] - p[0]) * k, p[1] + (q[1] - p[1]) * k]); } });
+    return out;
+  };
+  const rect = [[0, 0], [W, 0], [W, H], [0, H]];
+  const lo = p => [(p[0] + m) / L, (p[1] + m) / L];
+  const fill = (poly, col) => {   // a convex polygon, row by row in whole pixels
+    if (poly.length < 3) return; x.fillStyle = col; const ys = poly.map(p => p[1]);
+    for (let yy = Math.floor(Math.min(...ys)); yy <= Math.ceil(Math.max(...ys)); yy++){
+      const yc = yy + .5; let a0 = Infinity, a1 = -Infinity;
+      poly.forEach((p, i) => { const q = poly[(i + 1) % poly.length];
+        if ((p[1] <= yc && q[1] > yc) || (q[1] <= yc && p[1] > yc)){ const xc = p[0] + (yc - p[1]) / (q[1] - p[1]) * (q[0] - p[0]); a0 = Math.min(a0, xc); a1 = Math.max(a1, xc); } });
+      if (a1 >= a0) x.fillRect(Math.round(a0), yy, Math.max(1, Math.round(a1) - Math.round(a0)), 1);
+    }
+  };
+  const line = (p, q, col) => {   // one-pixel steps from p to q
+    x.fillStyle = col; const n = Math.max(1, Math.ceil(Math.max(Math.abs(q[0] - p[0]), Math.abs(q[1] - p[1]))));
+    for (let i = 0; i <= n; i++) x.fillRect(Math.floor(p[0] + (q[0] - p[0]) * i / n), Math.floor(p[1] + (q[1] - p[1]) * i / n), 1, 1);
+  };
+  const pl = {L, nx, ny, dmax, t: dmax,
+    at(t){
+      t = Math.round(t / L) * L; pl.t = t;
+      const keep = clip(rect, true, t), gone = clip(rect, false, t);
+      top.style.clipPath = keep.length > 2 ? `polygon(${keep.map(p => `${p[0].toFixed(1)}px ${p[1].toFixed(1)}px`).join(',')})` : 'polygon(0 0,0 0,0 0)';
+      x.clearRect(0, 0, cv.width, cv.height);
+      if (gone.length < 3) return;
+      const flap = gone.map(p => { const k = 2 * (t - d(p)); return [p[0] + k * nx, p[1] + k * ny]; }).map(lo);
+      fill(flap, '#EEF5FF');
+      x.save(); x.globalCompositeOperation = 'source-atop'; x.fillStyle = C.line;   // ruled lines on the flap
+      for (let yy = 0; yy < cv.height; yy += 6) x.fillRect(0, yy, cv.width, 1);
+      x.restore();
+      flap.forEach((p, i) => line(p, flap[(i + 1) % flap.length], C.deep));
+      const fold = gone.filter(p => Math.abs(d(p) - t) < .5).map(lo);   // the crease, where the paper bends
+      if (fold.length >= 2) line(fold[0], fold[fold.length - 1], C.ink);
+    },
+    run(to, step){   // to a fold position in a few stepped frames (handheld timing, not smooth)
+      const from = pl.t, n = Math.max(2, Math.round(Math.abs(to - from) / pl.dmax * 11));
+      return new Promise(res => { let i = 0; (function f(){ i++; const k = i / n, e = k * k * (3 - 2 * k); pl.at(from + (to - from) * e); if (i >= n) res(); else setTimeout(f, step); })(); });
+    },
+    end(turned){
+      cv.remove(); top.style.clipPath = ''; top.classList.remove('top'); rp.classList.remove('peeling');
+      if (turned) setFace(toBack, false);
+    }};
+  pl.at(dmax);
+  return pl;
+}
 // the open postcard has a dog-eared corner: click it (or drag it in, or click anywhere on the card) and the card turns
 // over; the message writes itself the first time. Clicking outside the card, Esc, or 20 s untouched puts it back up.
 function cardMenu(l){
@@ -1380,16 +1450,12 @@ function cardMenu(l){
     const idle = () => { clearTimeout(timer); timer = setTimeout(finish, 20000); };
     const ears = [...rp.querySelectorAll('.dogear')];
     const setCurl = px => ears.forEach(e => e.style.setProperty('--curl', px + 'px'));
+    let peel = null;   // the peel in progress (from a click or a drag on the corner)
     async function turn(){
       if (turning || !canFlip) return; turning = true; idle(); sfx.flip(); setCurl(0);
       const toBack = !flipper.classList.contains('flipped');
       if (reduce) setFace(toBack, false);
-      else {
-        const base = 'translate(-50%, -50%) rotate(-1.5deg)';
-        await rp.animate([{transform: base + ' scaleX(1)'}, {transform: base + ' scaleX(.02)'}], {duration: 170, easing: 'ease-in'}).finished;
-        setFace(toBack, false);
-        await rp.animate([{transform: base + ' scaleX(.02)'}, {transform: base + ' scaleX(1)'}], {duration: 170, easing: 'ease-out'}).finished;
-      }
+      else { const pl = peel || startPeel(rp); peel = null; await pl.run(-pl.L, 70); pl.end(true); }
       if (toBack && !wrote){ wrote = true; await sleep(120); $('status').textContent = `${l.from}★ wrote…`; await playStrokes(rCardB, back, {speed: 2.2}); }
       turning = false; idle();
     }
@@ -1397,8 +1463,21 @@ function cardMenu(l){
       if (!rp.contains(e.target)){ finish(); return; }   // outside: hang it back up
       drag = {x: e.clientX, y: e.clientY, ear: e.target.classList.contains('dogear')}; idle();
     };
-    const move = e => { if (drag && drag.ear) setCurl(Math.max(0, Math.min(120, Math.round(((drag.x - e.clientX) + (drag.y - e.clientY)) / 2)))); };
-    const up = () => { if (drag){ drag = null; turn(); } };
+    // dragging the corner peels it with your pointer (the corner follows it); let go once it has peeled back a little way and it turns over,
+    // otherwise it lies back down. A plain click anywhere on the card turns it over.
+    const move = e => {
+      if (!drag || !drag.ear || turning || !canFlip || reduce) return;
+      if (!peel) peel = startPeel(rp);
+      const along = (drag.x - e.clientX) * peel.nx + (drag.y - e.clientY) * peel.ny;
+      peel.at(peel.dmax - Math.max(0, along) / 2);
+    };
+    const up = async () => {
+      if (!drag) return; const d = drag; drag = null;
+      if (peel && d.ear){
+        if (peel.t < peel.dmax * .88) turn();
+        else { const pl = peel; peel = null; turning = true; await pl.run(pl.dmax, 40); pl.end(false); turning = false; }
+      } else turn();
+    };
     const key = e => { if (e.key === 'Escape') finish(); else if (e.key === 'f' || e.key === 'F') turn(); };
     function finish(){
       clearTimeout(timer); document.removeEventListener('pointerdown', down, true); removeEventListener('pointermove', move); removeEventListener('pointerup', up); removeEventListener('keydown', key);
