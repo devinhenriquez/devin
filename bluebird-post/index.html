@@ -203,14 +203,13 @@ body:not(.backup) #writeBack{display:none}
 .cork-card.empty{animation:envDrop .7s ease-in forwards}
 @keyframes envDrop{to{transform:translate(-50%,60%) rotate(-14deg);opacity:0}}
 .cork-card.shake{animation:pinShake .45s}
-.dogear{display:none;position:absolute;right:-3px;bottom:-3px;width:calc(11% + var(--curl,0px));aspect-ratio:1;z-index:5;cursor:pointer;
-  background:linear-gradient(to top left,var(--sky) 0 48%,var(--deep) 48% 52%,var(--mist) 52%);filter:drop-shadow(-3px -3px 0 rgba(20,53,127,.3));transition:width .18s}
-.dogear::after{content:"";position:absolute;left:18%;top:30%;width:40%;height:3px;background:var(--line);box-shadow:0 7px 0 var(--line);transform:rotate(-45deg);transform-origin:0 0}
-.rpaper.flippable .dogear{display:block;animation:earLift 1.4s ease-in-out .3s 2}
-.rpaper.flippable .dogear:hover{width:calc(15% + var(--curl,0px))}
+.dogear{display:none;position:absolute;right:-3px;bottom:-3px;width:calc(6.5% + var(--curl,0px));aspect-ratio:1;z-index:5;cursor:pointer;
+  background:linear-gradient(to top left,var(--sky) 0 50%,var(--deep) 50% calc(50% + 2px),var(--mist) 0);border-top:2px solid var(--deep);border-left:2px solid var(--deep);transition:width .15s}
+.rpaper.flippable .dogear{display:block;animation:earLift 1.2s steps(3) .3s 2}
+.rpaper.flippable .dogear:hover{width:calc(8.5% + var(--curl,0px))}
 .rpaper.flippable{cursor:pointer}
-@keyframes earLift{40%{width:16%}70%{width:11%}}
-.cardhint{position:absolute;left:50%;transform:translateX(-50%);z-index:6;margin:0;font-family:var(--display);font-size:clamp(12px,1.5cqw,18px);letter-spacing:.06em;color:var(--paper);text-shadow:2px 2px 0 var(--deep);white-space:nowrap;pointer-events:none;transition:opacity .6s}
+@keyframes earLift{50%{width:9%}}
+.cardhint{position:absolute;left:50%;transform:translateX(-50%);z-index:6;margin:0;font-family:var(--display);font-size:clamp(10px,1.1cqw,13px);letter-spacing:.06em;color:var(--paper);text-shadow:1px 1px 0 var(--deep),-1px -1px 0 var(--deep);opacity:.9;white-space:nowrap;pointer-events:none;transition:opacity .6s}
 .cork-card.waiting{animation:waitWiggle 1.1s ease-in-out infinite}
 .cork-card.waiting::before{content:"• • •";width:auto;height:auto;top:-13%;padding:0 5px;font:700 clamp(8px,1.2cqw,14px)/1.3 var(--display);color:var(--ink)}
 @keyframes waitWiggle{0%,100%{transform:translate(-50%,0) rotate(calc(var(--r,0deg) - 3deg))}50%{transform:translate(-50%,0) rotate(calc(var(--r,0deg) + 3deg))}}
@@ -1371,10 +1370,10 @@ function openPinned(l, card){
 function cardMenu(l){
   return new Promise(done => {
     const rp = $('rpaper'), back = l.strokes.filter(s => s.side), canFlip = back.length > 0 && l.strokes.some(s => !s.side);
-    const hint = el('p', 'cardhint', canFlip ? 'Click the corner to turn it over  ·  click outside to hang it back up' : 'Click outside to hang it back up');
+    const hint = el('p', 'cardhint', canFlip ? 'click the corner to flip' : '');
     const sr = scene.getBoundingClientRect(), pr = rp.getBoundingClientRect();
     hint.style.top = Math.round(pr.bottom - sr.top + 12) + 'px'; scene.appendChild(hint);
-    setTimeout(() => hint.style.opacity = 0, 5000);
+    setTimeout(() => hint.style.opacity = 0, 3500);
     $('status').textContent = canFlip ? `Postcard from ${l.from}★. Turn it over to read the message.` : `Postcard from ${l.from}★, ${time(l.at)}.`;
     if (canFlip) rp.classList.add('flippable');
     let timer = 0, wrote = false, turning = false, drag = null;
@@ -1383,8 +1382,15 @@ function cardMenu(l){
     const setCurl = px => ears.forEach(e => e.style.setProperty('--curl', px + 'px'));
     async function turn(){
       if (turning || !canFlip) return; turning = true; idle(); sfx.flip(); setCurl(0);
-      const toBack = !flipper.classList.contains('flipped'); setFace(toBack, true);
-      if (toBack && !wrote){ wrote = true; await sleep(450); $('status').textContent = `${l.from}★ wrote…`; await playStrokes(rCardB, back, {speed: 2.2}); }
+      const toBack = !flipper.classList.contains('flipped');
+      if (reduce) setFace(toBack, false);
+      else {
+        const base = 'translate(-50%, -50%) rotate(-1.5deg)';
+        await rp.animate([{transform: base + ' scaleX(1)'}, {transform: base + ' scaleX(.02)'}], {duration: 170, easing: 'ease-in'}).finished;
+        setFace(toBack, false);
+        await rp.animate([{transform: base + ' scaleX(.02)'}, {transform: base + ' scaleX(1)'}], {duration: 170, easing: 'ease-out'}).finished;
+      }
+      if (toBack && !wrote){ wrote = true; await sleep(120); $('status').textContent = `${l.from}★ wrote…`; await playStrokes(rCardB, back, {speed: 2.2}); }
       turning = false; idle();
     }
     const down = e => {
@@ -1396,7 +1402,7 @@ function cardMenu(l){
     const key = e => { if (e.key === 'Escape') finish(); else if (e.key === 'f' || e.key === 'F') turn(); };
     function finish(){
       clearTimeout(timer); document.removeEventListener('pointerdown', down, true); removeEventListener('pointermove', move); removeEventListener('pointerup', up); removeEventListener('keydown', key);
-      rp.classList.remove('flippable'); setCurl(0); hint.remove(); if (flipper.classList.contains('flipped')) setFace(false, true);
+      rp.classList.remove('flippable'); setCurl(0); hint.remove(); if (flipper.classList.contains('flipped')) setFace(false, false);
       done();
     }
     setTimeout(() => { document.addEventListener('pointerdown', down, true); addEventListener('pointermove', move); addEventListener('pointerup', up); }, 0);
