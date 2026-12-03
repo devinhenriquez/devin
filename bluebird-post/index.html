@@ -474,7 +474,7 @@ body.present .envunder{width:16%;left:9%;top:58%}
       <p class="wait" id="wait">Waiting for a postcard…</p>
     </div>
     <div class="mac-foot">
-      <p class="status" id="status">The bluebird is on its way with a first postcard.</p>
+      <p class="status" id="status">Make a postcard on the pen device and send it.</p>
       <button class="btn light" id="skip" disabled>SKIP</button>
       <button class="btn" id="replay" disabled>REPLAY</button>
       <button class="btn" id="writeBack" disabled>REPLY</button>
@@ -516,6 +516,7 @@ body.present .envunder{width:16%;left:9%;top:58%}
 /* ================= palette for drawing ================= */
 const C = {sky:'#2F86EB', deep:'#1749A8', ink:'#14357F', paper:'#FFFFFF', line:'#C9DEF8', wing:'#2270D6', beak:'#FFC21A', cloud:'#FFFFFF', cloudShade:'#D6E7FB'};
 const $ = id => document.getElementById(id);
+const AUTO_WALL = false;   // postcards only open when someone clicks them (no sample postcard at start, no idle replays; V still shows the whole wall)
 const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 /* ================= pixel sprites (drawn in code, outlined automatically) ================= */
@@ -1604,7 +1605,7 @@ $('startForm').addEventListener('submit', e => {
   e.preventDefault(); audio(); sfx.send();
   titleFx.fly = now() / 1000;
   setTimeout(() => $('title').classList.add('gone'), reduce ? 0 : 380);
-  setTimeout(() => showTutorial(false, () => { deliver(sampleLetter()); showView('who'); }), reduce ? 500 : 880);
+  setTimeout(() => showTutorial(false, () => { showView('who'); }), reduce ? 500 : 880);   // no sample postcard pops up by itself (D still delivers one as a demo backup)
 });
 
 /* ================= the real device: letters arrive over USB (Chrome on a Mac or PC) =================
@@ -1896,7 +1897,7 @@ let idleTimer = null;
 function armIdle(){
   clearTimeout(idleTimer); if (!present()) return;
   idleTimer = setTimeout(() => { if (busy || live.on) return; $('rpaper').classList.remove('open'); $('envunder').classList.remove('show'); scene.classList.remove('writing');
-    if (wallStart()) return;   // postcards sent to everyone come back one by one
+    if (AUTO_WALL && wallStart()) return;   // (off) postcards sent to everyone used to come back one by one by themselves
     $('wait').hidden = false; $('status').textContent = 'Make a postcard on the pen device and press Send.'; showTutorial(true); }, 25000);
 }
 
@@ -2098,7 +2099,7 @@ async function wallStep(){
   if (wall.i >= list.length){   // a full round: the how-to plays for a while, then the wall starts over
     wall.on = false; $('clothes').hidden = true; $('wait').hidden = false;
     $('status').textContent = 'Make a postcard on the pen device and press Send.'; showTutorial(true);
-    clearTimeout(idleTimer); idleTimer = setTimeout(() => { if (!busy && !live.on){ hideTutorial(); wallStart(); } }, 20000);
+    clearTimeout(idleTimer); idleTimer = setTimeout(() => { if (!busy && !live.on){ hideTutorial(); if (AUTO_WALL) wallStart(); } }, 20000);
     return;
   }
   if (busy || live.on || queue.length){ wallInterrupt(); return; }
