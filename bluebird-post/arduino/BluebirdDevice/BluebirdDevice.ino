@@ -25,6 +25,7 @@
 */
 
 #include <LovyanGFX.hpp>
+#include "silkfont.h"   // Silkscreen, the Mac page's pixel font, for the board's words
 #include <WiFi.h>
 #include <esp_now.h>
 #include <esp_wifi.h>
@@ -279,18 +280,32 @@ void makeEnvelope() {
 }
 
 // ---------- common drawing ----------
-void text(const char* s, int x, int y, uint16_t col, const lgfx::IFont* font, textdatum_t datum) {
-  tft.setFont(font); tft.setTextColor(col); tft.setTextDatum(datum); tft.drawString(s, x, y);
+// The pixel look: anything asked for in Font2 is drawn in Silkscreen at 2x, Font4 at 3x (whole-pixel sizes, so it stays
+// crisp; a size smaller if it would not fit in maxW). Font0, the tiny labels, is already pixel and stays as it is.
+void useFontOn(lgfx::LovyanGFX& g, const lgfx::IFont* f, const char* s, int maxW) {
+  int k = f == &fonts::Font4 ? 3 : f == &fonts::Font2 ? 2 : 0;
+  if (!k) { g.setFont(f); g.setTextSize(1); return; }
+  g.setFont(&SilkFont); g.setTextSize(k);
+  while (s && k > 1 && g.textWidth(s) > maxW) { k--; g.setTextSize(k); }
+}
+void textFit(const char* s, int x, int y, uint16_t col, const lgfx::IFont* font, textdatum_t datum, int maxW) {
+  useFontOn(tft, font, s, maxW); tft.setTextColor(col); tft.setTextDatum(datum); tft.drawString(s, x, y);
+}
+void text(const char* s, int x, int y, uint16_t col, const lgfx::IFont* font, textdatum_t datum) { textFit(s, x, y, col, font, datum, 470); }
+// a thick dark outline and a solid shadow, like the cards on the Mac's wire
+void pixFrame(int x, int y, int w, int h, uint16_t fill) {
+  tft.fillRect(x + 4, y + 4, w, h, INK); tft.fillRect(x, y, w, h, fill);
+  for (int i = 0; i < 3; i++) tft.drawRect(x + i, y + i, w - 2 * i, h - 2 * i, INK);
 }
 void button(const Box& b, const char* label, bool primary) {
-  tft.fillRect(b.x + 3, b.y + 3, b.w, b.h, DEEP);   // hard shadow
-  tft.fillRect(b.x, b.y, b.w, b.h, primary ? SKY : PAPER);
-  tft.drawRect(b.x, b.y, b.w, b.h, DEEP); tft.drawRect(b.x + 1, b.y + 1, b.w - 2, b.h - 2, DEEP);
-  text(label, b.x + b.w / 2, b.y + b.h / 2 + 1, primary ? PAPER : INK, &fonts::Font2, textdatum_t::middle_center);
+  pixFrame(b.x, b.y, b.w, b.h, primary ? SKY : PAPER);
+  textFit(label, b.x + b.w / 2, b.y + b.h / 2, primary ? PAPER : INK, &fonts::Font2, textdatum_t::middle_center, b.w - 12);
 }
-void heading(const char* s) { tft.fillScreen(SCREEN); text(s, 240, 10, SKY, &fonts::Font4, textdatum_t::top_center); }
+void plainSky();
+// the menu screens sit in the same sky as home: white pixel heading with a hard shadow
+void heading(const char* s) { plainSky(); text(s, 243, 13, DEEP, &fonts::Font4, textdatum_t::top_center); text(s, 240, 10, PAPER, &fonts::Font4, textdatum_t::top_center); }
 void toast(const char* msg) {
-  tft.setFont(&fonts::Font2);
+  useFontOn(tft, &fonts::Font2, msg, 440);
   int w = tft.textWidth(msg) + 32;
   tft.fillRect(240 - w / 2, 142, w, 36, DEEP);
   text(msg, 240, 160, PAPER, &fonts::Font2, textdatum_t::middle_center);
@@ -392,7 +407,7 @@ void drawTools() {
   drawSend(); drawFlip(); drawStrip();
 }
 void drawTabFor(const char* label) {
-  tft.setFont(&fonts::Font2);
+  useFontOn(tft, &fonts::Font2, label, 300);
   int w = std::max(110, (int)tft.textWidth(label) + 20);
   tft.fillRect(PX, PY, w, TAB_H, SKY);
   tft.drawFastVLine(PX + w, PY, TAB_H + 1, DEEP); tft.drawFastVLine(PX + w + 1, PY, TAB_H + 2, DEEP);
@@ -421,8 +436,8 @@ void drawBackDecor(bool withName) {
     std::string n = addrTo == "*" ? std::string("Everyone") : addrTo;
     text("TO", PX + 250, PY + 136, SKY, &fonts::Font2, textdatum_t::middle_left);
     // the name as big as fits the address lines (up to 1.6x the big font)
-    tft.setFont(&fonts::Font4); float sc = std::min(1.6f, 92.0f / std::max(1, (int)tft.textWidth(n.c_str())));
-    tft.setTextSize(std::max(.6f, sc)); tft.setTextColor(INK); tft.setTextDatum(textdatum_t::middle_left);
+    tft.setFont(&SilkFont); tft.setTextSize(1); int sc = std::max(1, std::min(4, 92 / std::max(1, (int)tft.textWidth(n.c_str()))));   // whole pixels: as big as fits
+    tft.setTextSize(sc); tft.setTextColor(INK); tft.setTextDatum(textdatum_t::middle_left);
     tft.drawString(n.c_str(), PX + 270, PY + 128); tft.setTextSize(1);
   }
   tft.fillRect(PX + 236, PY + 34, 2, 216, LINEC);
@@ -522,10 +537,11 @@ void blankSide() { char l[28]; sideLabel(l, sizeof l); blankSideTab(l); }
 void drawPrompt() {   // on a blank side: what to do there
   char who[24]; if (presetTo == "*") snprintf(who, sizeof who, "everyone"); else snprintf(who, sizeof who, "%s", presetTo.c_str());
   if (onBack) {
-    text("Write to", PX + PW / 2, PY + 112, SKY, &fonts::Font4, textdatum_t::middle_center);
-    text(who, PX + PW / 2, PY + 144, SKY, &fonts::Font4, textdatum_t::middle_center);
-    text("a few words is plenty,", PX + PW / 2, PY + 182, SKY, &fonts::Font2, textdatum_t::middle_center);
-    text("then FLIP to design the front", PX + PW / 2, PY + 200, SKY, &fonts::Font2, textdatum_t::middle_center);
+    // in the message half only (the address side has the name), so the two don't crowd each other
+    textFit("Write to", PX + 118, PY + 100, SKY, &fonts::Font4, textdatum_t::middle_center, 220);
+    textFit(who, PX + 118, PY + 132, SKY, &fonts::Font4, textdatum_t::middle_center, 220);
+    textFit("a few words,", PX + 118, PY + 172, SKY, &fonts::Font2, textdatum_t::middle_center, 220);
+    textFit("then FLIP", PX + 118, PY + 192, SKY, &fonts::Font2, textdatum_t::middle_center, 220);
   } else {
     text("Now the front!", PX + PW / 2, PY + 120, SKY, &fonts::Font4, textdatum_t::middle_center);
     text("draw, color, fill, stamp", PX + PW / 2, PY + 156, SKY, &fonts::Font2, textdatum_t::middle_center);
@@ -795,7 +811,7 @@ enum : int { B_NEW = 1000, B_MORE, B_BACK, B_WRITE, B_NOTYOU, B_EVERYONE, B_SPAC
 
 void drawWho() {
   screen = WHO; btns.clear(); heading("Who are you?");
-  text("Tap your name, or add yourself.", 240, 42, DEEP, &fonts::Font2, textdatum_t::top_center);
+  text("Tap your name, or add yourself.", 240, 44, PAPER, &fonts::Font2, textdatum_t::top_center);
   const int per = 9; int pages = std::max(1, (int)((names.size() + per - 1) / per)); page %= pages;
   for (int i = 0; i < per; i++) {
     int k = page * per + i; if (k >= (int)names.size()) break;
@@ -807,7 +823,7 @@ void drawWho() {
 }
 void showWho() { drawWho(); }
 void drawTyped() {
-  tft.fillRect(90, 42, 300, 40, PAPER); tft.drawRect(90, 42, 300, 40, DEEP); tft.drawRect(91, 43, 298, 38, DEEP);
+  pixFrame(90, 42, 300, 40, PAPER);
   std::string s = typed + "_"; text(s.c_str(), 240, 63, INK, &fonts::Font4, textdatum_t::middle_center);
 }
 void drawType() {
@@ -838,7 +854,7 @@ void showHome() {
     const int per = 3; int pages = std::max(1, (int)((mine.size() + per - 1) / per)); page %= pages;
     for (int i = 0; i < per; i++) {
       int k = page * per + i; if (k >= (int)mine.size()) break;
-      add({90, 70 + i * 44, 300, 38}, "From " + mine[k].from + "*", 0, B_LETTER + mine[k].num, !mine[k].read);
+      add({90, 70 + i * 44, 300, 38}, "From " + mine[k].from, 0, B_LETTER + mine[k].num, !mine[k].read);
     }
     add({90, 206, 180, 50}, "WRITE TO...", 1, B_WRITE, false);
     add({280, 206, 110, 50}, "NOT YOU?", 0, B_NOTYOU, false);
@@ -883,9 +899,7 @@ void dotLine(int x0, int y0, int x1, int y1, uint16_t col) {
   for (int i = 0; i <= n; i++) tft.fillRect(x0 + (x1 - x0) * i / n, y0 + (y1 - y0) * i / n, 2, 2, col);
 }
 void drawEnvelopeCard(const Box& b, const char* name, bool recent, bool lit) {
-  tft.fillRect(b.x + 3, b.y + 3, b.w, b.h, DEEP);   // hard shadow, like the buttons
-  tft.fillRect(b.x, b.y, b.w, b.h, lit ? SKY : PAPER);
-  tft.drawRect(b.x, b.y, b.w, b.h, DEEP); tft.drawRect(b.x + 1, b.y + 1, b.w - 2, b.h - 2, DEEP);
+  pixFrame(b.x, b.y, b.w, b.h, lit ? SKY : PAPER);   // thick outline and solid shadow, like the buttons
   const bool slim = b.h < 50; const int fold = slim ? 10 : std::min(b.h / 2, 28);
   dotLine(b.x + 3, b.y + 3, b.x + b.w / 2, b.y + fold, lit ? PAPER : LINEC); dotLine(b.x + b.w / 2, b.y + fold, b.x + b.w - 5, b.y + 3, lit ? PAPER : LINEC);
   const int sx = b.x + b.w - 24, sy = b.y + 7;   // the stamp
@@ -916,14 +930,14 @@ void drawPick() {
     drawCork(ev.x + 10, ev.y + 7);
     text("EVERYONE", ev.x + 56, ev.y + ev.h / 2 + 1, PAPER, &fonts::Font4, textdatum_t::middle_left);
     text("pinned up on the big screen", ev.x + ev.w - 12, ev.y + ev.h / 2 + 1, PAPER, &fonts::Font2, textdatum_t::middle_right);
-  } else drawEnvelopeCard(ev, "Everyone  (the big screen)", true, true);
+  } else drawEnvelopeCard(ev, "Everyone  (the big screen)", true, false);
   btns.push_back(std::make_pair(ev, (int)B_EVERYONE));
   std::vector<int> others; for (int i = 0; i < (int)names.size(); i++) if (!same(names[i], me)) others.push_back(i);
   // the people you've written to most recently come first
   auto lastTo = [](const std::string& n) { int r = -1; for (auto& m : mail) if (same(m.from, me) && same(m.to, n)) r = std::max(r, m.num); return r; };
   std::stable_sort(others.begin(), others.end(), [&](int a, int b) { return lastTo(names[a]) > lastTo(names[b]); });
   const int per = 6; int pages = std::max(1, (int)((others.size() + per - 1) / per)); page %= pages;
-  if (others.empty()) text("Nobody else has signed in yet.", 240, 160, DEEP, &fonts::Font2, textdatum_t::middle_center);
+  if (others.empty()) text("Nobody else has signed in yet.", 240, 160, PAPER, &fonts::Font2, textdatum_t::middle_center);
   pickRecent.clear();
   for (int i = 0; i < per; i++) {
     int k = page * per + i; if (k >= (int)others.size()) break;
@@ -1105,7 +1119,16 @@ Rc cloudRect(const SkyCloud& c, int x) { return Rc{x - (int)(9 * c.s) - 1, c.y -
 int cloudX(const SkyCloud& c, float t) { float x = fmodf(c.x0 - t * c.v, 620); if (x < 0) x += 620; return (int)x - 70; }
 int streakX(int k, float t) { float x = fmodf(k * 137 - t * 220, 640); if (x < 0) x += 640; return (int)x - 80; }
 void textOn(lgfx::LovyanGFX& g, const char* s, int x, int y, uint16_t col, const lgfx::IFont* font, textdatum_t datum) {
-  g.setFont(font); g.setTextColor(col); g.setTextDatum(datum); g.drawString(s, x, y);
+  useFontOn(g, font, s, 470); g.setTextColor(col); g.setTextDatum(datum); g.drawString(s, x, y);
+}
+// the home sky's bands and a few clouds, still (for the menu screens; no memory needed)
+void plainSky() {
+  const char* hex[5] = {"2F86EB", "3A8DEC", "4896EE", "57A0F0", "69ABF2"};
+  for (int i = 0; i < 5; i++) { long v = strtol(hex[i], nullptr, 16); tft.fillRect(0, i * 64, 480, 64, tft.color565((v >> 16) & 255, (v >> 8) & 255, v & 255)); }
+  const int cl[5][3] = {{30, 70, 10}, {420, 150, 12}, {230, 282, 9}, {80, 250, 11}, {350, 46, 8}};   // x, y, size (tenths)
+  const int bl[4][3] = {{0, 0, 7}, {8, -3, 9}, {17, 0, 7}, {9, 2, 7}};
+  for (auto& c : cl) for (int pass = 0; pass < 2; pass++) for (auto& b : bl)
+    tft.fillCircle(c[0] + b[0] * c[2] / 10, c[1] + b[1] * c[2] / 10 + (pass ? 0 : 2), b[2] * c[2] / 10, pass ? PAPER : LINEC);
 }
 // Paints the part of the sky scene at (ox, oy, w, h) into g, with that corner at g's (0, 0).
 void paintSky(lgfx::LovyanGFX& g, int ox, int oy, int w, int h, float t) {
@@ -1136,17 +1159,18 @@ void paintSky(lgfx::LovyanGFX& g, int ox, int oy, int w, int h, float t) {
     }
   }
   if (oy < 62) {   // the greeting, white with a hard shadow
-    textOn(g, homeHead.c_str(), 242 - ox, 12 - oy, DEEP, &fonts::Font4, textdatum_t::top_center);
+    textOn(g, homeHead.c_str(), 243 - ox, 13 - oy, DEEP, &fonts::Font4, textdatum_t::top_center);
     textOn(g, homeHead.c_str(), 240 - ox, 10 - oy, PAPER, &fonts::Font4, textdatum_t::top_center);
-    textOn(g, homeSub.c_str(), 240 - ox, 42 - oy, PAPER, &fonts::Font2, textdatum_t::top_center);
+    textOn(g, homeSub.c_str(), 242 - ox, 46 - oy, DEEP, &fonts::Font2, textdatum_t::top_center);
+    textOn(g, homeSub.c_str(), 240 - ox, 44 - oy, PAPER, &fonts::Font2, textdatum_t::top_center);
   }
   for (auto& it : homeItems) {
     const Box& b = it.b; if (!meets(R, b.x, b.y, b.w + 3, b.h + 3)) continue;
     int x = b.x - ox, y = b.y - oy;
-    g.fillRect(x + 3, y + 3, b.w, b.h, DEEP); g.fillRect(x, y, b.w, b.h, it.style ? BEAK : PAPER);
-    g.drawRect(x, y, b.w, b.h, DEEP); g.drawRect(x + 1, y + 1, b.w - 2, b.h - 2, DEEP);
+    g.fillRect(x + 4, y + 4, b.w, b.h, INK); g.fillRect(x, y, b.w, b.h, it.style ? BEAK : PAPER);
+    for (int i = 0; i < 3; i++) g.drawRect(x + i, y + i, b.w - 2 * i, b.h - 2 * i, INK);
     textOn(g, it.label.c_str(), x + b.w / 2, y + b.h / 2 + 1, INK, it.style ? &fonts::Font4 : &fonts::Font2, textdatum_t::middle_center);
-    if (it.isNew) { g.fillRect(x + b.w - 50, y + 9, 40, 20, BEAK); textOn(g, "NEW", x + b.w - 30, y + 20, PAPER, &fonts::Font0, textdatum_t::middle_center); }
+    if (it.isNew) { g.fillRect(x + b.w - 50, y + 9, 40, 20, BEAK); g.drawRect(x + b.w - 50, y + 9, 40, 20, INK); textOn(g, "NEW", x + b.w - 30, y + 20, INK, &fonts::Font0, textdatum_t::middle_center); }
   }
 }
 // rebuilds one rectangle of the home screen, piece by piece through the canvas
@@ -1324,10 +1348,10 @@ int foldBirdY = -1000; Rc foldBirdPrev{0, 0, 0, 0};
 int foldStage = 0, foldY0 = 0, foldLastY = 0, foldPushY0 = 0, foldEnvY = FOLD_EY, foldBtn = 0, foldArrow = -1;
 bool foldDown = false, foldTapShown = false; uint32_t foldLift = 0, foldIdle = 0;
 std::string foldTo() { return presetTo.size() ? presetTo : std::string("*"); }
-void foldHint(const char* s) { tft.fillRect(128, 278, 224, 34, SCREEN); text(s, 240, 295, DEEP, &fonts::Font2, textdatum_t::middle_center); }
+void foldHint(const char* s) { tft.fillRect(128, 278, 224, 34, SCREEN); textFit(s, 240, 295, DEEP, &fonts::Font2, textdatum_t::middle_center, 220); }
 void foldButtons() {
   button(bFoldBack, "BACK", false);
-  if (foldTapShown) button(bFoldTap, "TAP TO SEND", true);
+  if (foldTapShown) button(bFoldTap, "SEND NOW", true);
 }
 // a dashed crease across the card
 void crease(int y) { for (int x = PX + 6; x < PX + PW - 6; x += 14) { tft.fillRect(x, y - 2, 8, 4, PAPER); tft.fillRect(x + 1, y - 1, 6, 2, DEEP); } }
@@ -1338,7 +1362,7 @@ void enterFold() {
   tft.fillRect(0, PY + PH + 2, 480, 320 - PY - PH - 2, SCREEN);
   crease(PY + FOLD_THIRD); crease(PY + 2 * FOLD_THIRD);
   foldStage = 0; foldDown = false; foldLift = 0; foldEnvY = FOLD_EY; foldArrow = -1; foldIdle = millis(); foldBirdY = -1000;
-  foldButtons(); foldHint("FOLD IT: DRAG UP");
+  foldButtons(); foldHint("DRAG UP TO FOLD");
 }
 void foldDraw(int stage) {
   const int t3 = FOLD_THIRD;
@@ -1346,7 +1370,7 @@ void foldDraw(int stage) {
     tft.fillRect(PX - 2, PY + 2 * t3, PW + 4, PH - 2 * t3 + 2, SCREEN);
     tft.fillRect(PX, PY + t3, PW, t3, PAPER); tft.drawRect(PX, PY + t3, PW, t3, DEEP); tft.drawRect(PX + 1, PY + t3 + 1, PW - 2, t3 - 2, DEEP);
     for (int y = PY + t3 + 18; y < PY + 2 * t3 - 8; y += 18) tft.fillRect(PX + 14, y, PW - 28, 1, LINEC);   // the back of the paper
-    foldHint("KEEP GOING: UP!");
+    foldHint("KEEP GOING!");
   } else if (stage == 2) {   // the top third folds down: a folded letter
     tft.fillRect(PX - 2, PY - 2, PW + 4, t3 + 2, SCREEN);
     tft.fillRect(PX, PY + t3, PW, t3, PAPER); tft.drawRect(PX, PY + t3, PW, t3, DEEP); tft.drawRect(PX + 1, PY + t3 + 1, PW - 2, t3 - 2, DEEP);
@@ -1368,7 +1392,7 @@ void foldDraw(int stage) {
     text(l, 240, FOLD_EY + FOLD_EH + 22, INK, &fonts::Font4, textdatum_t::middle_center);
     foldPushY0 = foldLastY; foldEnvY = FOLD_EY;
     foldBirdY = -1000;   // no bird yet: it only shows up to catch the envelope once it's pushed up
-    foldHint("NOW PUSH IT UP TO SEND");
+    foldHint("PUSH IT UP!");
   }
 }
 void foldBirdAt(int y, bool up) {
@@ -1472,7 +1496,7 @@ void foldTick(bool t, int x, int y) {
     if (foldStage == 3) {
       if (foldPushY0 - foldLastY > 18) { foldLaunch(true); return; }   // a flick up: toss it, the bird catches it
       while (foldEnvY < FOLD_EY) { foldEnvAt(std::min(FOLD_EY, foldEnvY + 12)); delay(12); }   // barely moved: it drops back
-      foldHint("PUSH IT UP TO SEND");
+      foldHint("PUSH IT UP!");
     } else if (foldStage > 0) enterFold();   // let go early: it unfolds
     return;
   }
@@ -1567,7 +1591,7 @@ void calibrate(bool force) {
 }
 void offerErase() {
   btns.clear(); heading("Start fresh?");
-  text("Erase every name and letter on this device?", 240, 60, DEEP, &fonts::Font2, textdatum_t::top_center);
+  text("Erase every name and letter on this device?", 240, 60, PAPER, &fonts::Font2, textdatum_t::top_center);
   addBtn({60, 140, 160, 50}, "KEEP", true, B_BACK); addBtn({260, 140, 160, 50}, "ERASE ALL", false, B_DEL);
   int x, y;
   while (tft.getTouch(&x, &y)) delay(10);
