@@ -83,6 +83,11 @@ const int TAB_H = 20, TOPY = TAB_H + 2;          // nothing is painted under the
 const int STRIP_Y = 276;                          // the color button and sizes, or the stamps, under the card
 struct Box { int x, y, w, h; bool hit(int px, int py) const { return px >= x && px < x + w && py >= y && py < y + h; } };
 struct Rc { int x, y, w, h; };   // a plain rectangle (for animation frames)
+// the menu screens' drifting clouds (see menuSkyTick)
+uint16_t menuBand[5]; bool menuBandOk = false;
+std::vector<Rc> menuKeep;   // the parts of the screen the clouds must not paint over
+struct MenuCloud { int x0, y, s; };   // start x, y, size in tenths
+const MenuCloud MENU_CLOUDS[5] = {{30, 80, 10}, {420, 150, 12}, {230, 284, 9}, {120, 230, 11}, {330, 200, 8}};   // kept below the heading and subtitle
 typedef void (*StripPaint)(int x, int w);   // draws a new screen, but only the strip from x, w wide (for the page turn)
 // Big buttons, because a resistive screen is hard to aim on. The front has four tools; the back (the message) just pen and eraser.
 const Box bPen{4, 6, 44, 70}, bFill{4, 84, 44, 70}, bErase{4, 162, 44, 70}, bStamp{4, 240, 44, 70};
@@ -303,7 +308,7 @@ void button(const Box& b, const char* label, bool primary) {
 }
 void plainSky();
 // the menu screens sit in the same sky as home: white pixel heading with a hard shadow
-void heading(const char* s) { plainSky(); text(s, 243, 13, DEEP, &fonts::Font4, textdatum_t::top_center); text(s, 240, 10, PAPER, &fonts::Font4, textdatum_t::top_center); }
+void heading(const char* s) { plainSky(); menuKeep.push_back(Rc{0, 0, 480, 38}); text(s, 243, 13, DEEP, &fonts::Font4, textdatum_t::top_center); text(s, 240, 10, PAPER, &fonts::Font4, textdatum_t::top_center); }
 void toast(const char* msg) {
   useFontOn(tft, &fonts::Font2, msg, 440);
   int w = tft.textWidth(msg) + 32;
@@ -811,7 +816,7 @@ enum : int { B_NEW = 1000, B_MORE, B_BACK, B_WRITE, B_NOTYOU, B_EVERYONE, B_SPAC
 
 void drawWho() {
   screen = WHO; btns.clear(); heading("Who are you?");
-  text("Tap your name, or add yourself.", 240, 44, PAPER, &fonts::Font2, textdatum_t::top_center);
+  menuKeep.push_back(Rc{0, 38, 480, 24}); text("Tap your name, or add yourself.", 240, 44, PAPER, &fonts::Font2, textdatum_t::top_center);
   const int per = 9; int pages = std::max(1, (int)((names.size() + per - 1) / per)); page %= pages;
   for (int i = 0; i < per; i++) {
     int k = page * per + i; if (k >= (int)names.size()) break;
@@ -823,7 +828,7 @@ void drawWho() {
 }
 void showWho() { drawWho(); }
 void drawTyped() {
-  pixFrame(90, 42, 300, 40, PAPER);
+  menuKeep.push_back(Rc{89, 41, 306, 46}); pixFrame(90, 42, 300, 40, PAPER);
   std::string s = typed + "_"; text(s.c_str(), 240, 63, INK, &fonts::Font4, textdatum_t::middle_center);
 }
 void drawType() {
@@ -937,7 +942,7 @@ void drawPick() {
   auto lastTo = [](const std::string& n) { int r = -1; for (auto& m : mail) if (same(m.from, me) && same(m.to, n)) r = std::max(r, m.num); return r; };
   std::stable_sort(others.begin(), others.end(), [&](int a, int b) { return lastTo(names[a]) > lastTo(names[b]); });
   const int per = 6; int pages = std::max(1, (int)((others.size() + per - 1) / per)); page %= pages;
-  if (others.empty()) text("Nobody else has signed in yet.", 240, 160, PAPER, &fonts::Font2, textdatum_t::middle_center);
+  if (others.empty()) menuKeep.push_back(Rc{60, 148, 360, 24}); if (others.empty()) text("Nobody else has signed in yet.", 240, 160, PAPER, &fonts::Font2, textdatum_t::middle_center);
   pickRecent.clear();
   for (int i = 0; i < per; i++) {
     int k = page * per + i; if (k >= (int)others.size()) break;
@@ -1122,13 +1127,50 @@ void textOn(lgfx::LovyanGFX& g, const char* s, int x, int y, uint16_t col, const
   useFontOn(g, font, s, 470); g.setTextColor(col); g.setTextDatum(datum); g.drawString(s, x, y);
 }
 // the home sky's bands and a few clouds, still (for the menu screens; no memory needed)
-void plainSky() {
-  const char* hex[5] = {"2F86EB", "3A8DEC", "4896EE", "57A0F0", "69ABF2"};
-  for (int i = 0; i < 5; i++) { long v = strtol(hex[i], nullptr, 16); tft.fillRect(0, i * 64, 480, 64, tft.color565((v >> 16) & 255, (v >> 8) & 255, v & 255)); }
-  const int cl[5][3] = {{30, 70, 10}, {420, 150, 12}, {230, 282, 9}, {80, 250, 11}, {350, 46, 8}};   // x, y, size (tenths)
+// The menu screens' sky: the home sky's bands with clouds that drift slowly behind everything. Each step (about
+// 8 times a second, so it moves in little hops like a handheld) repaints only around each cloud, and never inside
+// the buttons or the words (menuKeep), so the clouds pass behind them without anything being redrawn.
+int menuCloudX(const MenuCloud& c, uint32_t ms) { long x = ((long)c.x0 - (long)(ms / 120) * 1) % 620; if (x < 0) x += 620; return (int)x - 70; }   // 1 px per step, right to left
+Rc menuCloudRect(const MenuCloud& c, int x) { return Rc{x - c.s * 7 / 10 - 1, c.y - c.s * 12 / 10 - 1, c.s * 36 / 10 + 3, c.s * 23 / 10 + 4}; }
+void paintMenuSky(const Rc& r, uint32_t ms) {   // bands and clouds, clipped to r
+  if (!menuBandOk){ const char* hex[5] = {"2F86EB", "3A8DEC", "4896EE", "57A0F0", "69ABF2"};
+    for (int i = 0; i < 5; i++){ long v = strtol(hex[i], nullptr, 16); menuBand[i] = tft.color565((v >> 16) & 255, (v >> 8) & 255, v & 255); } menuBandOk = true; }
+  tft.setClipRect(r.x, r.y, r.w, r.h);
+  for (int i = 0; i < 5; i++) if (i * 64 < r.y + r.h && i * 64 + 64 > r.y) tft.fillRect(r.x, std::max(r.y, i * 64), r.w, std::min(r.y + r.h, i * 64 + 64) - std::max(r.y, i * 64), menuBand[i]);
   const int bl[4][3] = {{0, 0, 7}, {8, -3, 9}, {17, 0, 7}, {9, 2, 7}};
-  for (auto& c : cl) for (int pass = 0; pass < 2; pass++) for (auto& b : bl)
-    tft.fillCircle(c[0] + b[0] * c[2] / 10, c[1] + b[1] * c[2] / 10 + (pass ? 0 : 2), b[2] * c[2] / 10, pass ? PAPER : LINEC);
+  for (auto& c : MENU_CLOUDS) { int x = menuCloudX(c, ms); Rc cr = menuCloudRect(c, x);
+    if (cr.x >= r.x + r.w || cr.x + cr.w <= r.x || cr.y >= r.y + r.h || cr.y + cr.h <= r.y) continue;
+    for (int pass = 0; pass < 2; pass++) for (auto& b : bl)
+      tft.fillCircle(x + b[0] * c.s / 10, c.y + b[1] * c.s / 10 + (pass ? 0 : 2), b[2] * c.s / 10, pass ? PAPER : LINEC); }
+  tft.clearClipRect();
+}
+uint32_t menuSkyMs = 0;
+void plainSky() { menuKeep.clear(); menuSkyMs = millis(); paintMenuSky(Rc{0, 0, 480, 320}, menuSkyMs); }
+// r minus k, as up to 4 rectangles
+int rcMinus(const Rc& r, const Rc& k, Rc* out) {
+  int x0 = std::max(r.x, k.x), y0 = std::max(r.y, k.y), x1 = std::min(r.x + r.w, k.x + k.w), y1 = std::min(r.y + r.h, k.y + k.h);
+  if (x0 >= x1 || y0 >= y1) { out[0] = r; return 1; }
+  int n = 0;
+  if (y0 > r.y) out[n++] = Rc{r.x, r.y, r.w, y0 - r.y};
+  if (y1 < r.y + r.h) out[n++] = Rc{r.x, y1, r.w, r.y + r.h - y1};
+  if (x0 > r.x) out[n++] = Rc{r.x, y0, x0 - r.x, y1 - y0};
+  if (x1 < r.x + r.w) out[n++] = Rc{x1, y0, r.x + r.w - x1, y1 - y0};
+  return n;
+}
+void menuSkyTick() {
+  uint32_t now = millis(); if (now - menuSkyMs < 120) return;
+  const uint32_t was = menuSkyMs; menuSkyMs = now;
+  std::vector<Rc> keep = menuKeep; for (auto& b : btns) keep.push_back(Rc{b.first.x - 1, b.first.y - 1, b.first.w + 6, b.first.h + 6});   // buttons and their shadows
+  tft.startWrite();
+  for (auto& c : MENU_CLOUDS) {
+    Rc a = menuCloudRect(c, menuCloudX(c, was)), b = menuCloudRect(c, menuCloudX(c, now));
+    if (a.x == b.x) continue;
+    int x0 = std::min(a.x, b.x), x1 = std::max(a.x + a.w, b.x + b.w);
+    std::vector<Rc> parts{Rc{x0, a.y, x1 - x0, a.h}}, next;
+    for (auto& k : keep) { next.clear(); for (auto& p : parts) { Rc o[4]; int n = rcMinus(p, k, o); for (int i = 0; i < n; i++) next.push_back(o[i]); } parts.swap(next); }
+    for (auto& p : parts) if (p.w > 0 && p.h > 0) paintMenuSky(p, now);
+  }
+  tft.endWrite();
 }
 // Paints the part of the sky scene at (ox, oy, w, h) into g, with that corner at g's (0, 0).
 void paintSky(lgfx::LovyanGFX& g, int ox, int oy, int w, int h, float t) {
@@ -1752,6 +1794,7 @@ void loop() {
   if (screen != WRITE) {
     if (t && !wasTouch) for (size_t i = 0; i < btns.size(); i++) if (btns[i].first.hit(x, y)) { int id = btns[i].second; handleButton(id); break; }
     if (screen == HOME && !t) homeSkyTick();   // the bird flies about while it waits
+    else if ((screen == WHO || screen == TYPE || screen == TOPICK) && !t) menuSkyTick();   // the clouds drift behind the menus
     wasTouch = t; delay(8); return;
   }
   // the writing screen
