@@ -1400,12 +1400,14 @@ async function pinUp(l){   // the card shrinks back down onto the wire and hangs
 }
 function openPinned(l, card){
   sfx.tap();
-  if (isPrivate(l) && !post.showPrivate){
-    $('status').textContent = `Sealed for ${star(l.to)}. ${l.to} reads it on the pen device.`;
-    card.classList.remove('shake'); void card.offsetWidth; card.classList.add('shake'); return;
-  }
   if (busy) return; wallInterrupt(); busy = true; $('wait').hidden = true;
-  prepCard(l); openFrom(card).then(() => replay(l, true)).then(() => cardMenu(l)).then(() => closeInto(card)).then(() => { busy = false; armIdle(); });
+  // a sealed one (sent to one person) stays sealed on the wire until someone clicks it: then its flap opens,
+  // the postcard comes out like any other, and afterwards it goes back in and the envelope closes again
+  const sealed = isPrivate(l) && !post.showPrivate, label = `${star(l.to)}`;
+  const opening = sealed ? (async () => { setEnv(card, true, label); sfx.open(); await sleep(350); })() : Promise.resolve();
+  prepCard(l);
+  opening.then(() => openFrom(card)).then(() => replay(l, true)).then(() => cardMenu(l)).then(() => closeInto(card))
+    .then(async () => { if (sealed){ await sleep(250); setEnv(card, false, label); } busy = false; armIdle(); });
 }
 // the corner peel on the open postcard. Geometry is in the card's own pixels (W x H, before its small tilt): the fold
 // is a line across the card at right angles to its diagonal, at distance t from the top-left corner along it. The top
