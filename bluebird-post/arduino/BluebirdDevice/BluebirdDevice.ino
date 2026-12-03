@@ -120,6 +120,7 @@ bool onBack = true;   // which side of the postcard is showing
 uint32_t t0 = 0; bool drawing = false, wasTouch = false;
 
 // ---------- people and mail ----------
+// The star (★, drawn by "*" in the board font) marks only the person signed in right now ("Hi, Name*"); other names have none.
 enum Screen : uint8_t { WHO, TYPE, HOME, WRITE, TOPICK, READ, FOLD };
 Screen screen = WHO;
 std::vector<std::string> names;     // everyone who has signed in or been written to
@@ -399,7 +400,7 @@ void drawTabFor(const char* label) {
   text(label, PX + 8, PY + TAB_H / 2 + 1, PAPER, &fonts::Font2, textdatum_t::middle_left);
   if (screen == WRITE) drawSteps();
 }
-void drawTab() { char l[28]; if (presetTo == "*") snprintf(l, sizeof l, "To everyone"); else snprintf(l, sizeof l, "To %s*", presetTo.c_str()); drawTabFor(l); }
+void drawTab() { char l[28]; if (presetTo == "*") snprintf(l, sizeof l, "To everyone"); else snprintf(l, sizeof l, "To %s", presetTo.c_str()); drawTabFor(l); }
 
 // The card is kept in memory too, 4 bits per pixel (about 49 KB), so the fill bucket knows what's where.
 std::vector<uint8_t> cbuf(PW * PH / 2);
@@ -516,10 +517,10 @@ uint8_t curSide() { return onBack ? 1 : 0; }
 bool sideEmpty() { for (auto& s : strokes) if (s.side == curSide()) return false; return true; }
 void redrawInk() { for (auto& s : strokes) if (s.side == curSide()) applyStroke(pts, s, false); }
 void blankSideTab(const char* label) { blankCard(); if (onBack) drawBackDecor(true); drawTabFor(label); }
-void sideLabel(char* l, size_t n) { if (presetTo == "*") snprintf(l, n, "To everyone"); else snprintf(l, n, "To %s*", presetTo.c_str()); }
+void sideLabel(char* l, size_t n) { if (presetTo == "*") snprintf(l, n, "To everyone"); else snprintf(l, n, "To %s", presetTo.c_str()); }
 void blankSide() { char l[28]; sideLabel(l, sizeof l); blankSideTab(l); }
 void drawPrompt() {   // on a blank side: what to do there
-  char who[24]; if (presetTo == "*") snprintf(who, sizeof who, "everyone"); else snprintf(who, sizeof who, "%s*", presetTo.c_str());
+  char who[24]; if (presetTo == "*") snprintf(who, sizeof who, "everyone"); else snprintf(who, sizeof who, "%s", presetTo.c_str());
   if (onBack) {
     text("Write to", PX + PW / 2, PY + 112, SKY, &fonts::Font4, textdatum_t::middle_center);
     text(who, PX + PW / 2, PY + 144, SKY, &fonts::Font4, textdatum_t::middle_center);
@@ -798,7 +799,7 @@ void drawWho() {
   const int per = 9; int pages = std::max(1, (int)((names.size() + per - 1) / per)); page %= pages;
   for (int i = 0; i < per; i++) {
     int k = page * per + i; if (k >= (int)names.size()) break;
-    char l[20]; snprintf(l, sizeof l, "%s*", names[k].c_str());
+    char l[20]; snprintf(l, sizeof l, "%s", names[k].c_str());
     addBtn({20 + (i % 3) * 150, 66 + (i / 3) * 56, 136, 44}, l, false, B_NAME + k);
   }
   if (pages > 1) addBtn({20, 266, 136, 42}, "MORE NAMES", false, B_MORE);
@@ -897,7 +898,7 @@ Box pickBox(int i) {
                          : Box{20 + (i % 3) * 150, 94 + (i / 3) * 84, 140, 72};
 }
 void drawPickTile(const Box& b, const std::string& n, bool recent, bool on) {
-  char l[20]; snprintf(l, sizeof l, "%s*", n.c_str());
+  char l[20]; snprintf(l, sizeof l, "%s", n.c_str());
   if (PICK_STYLE == 0) {
     tft.fillRect(b.x, b.y, b.w, b.h, SCREEN);
     drawMailbox(b.x + b.w / 2 - 33, b.y, 3, on ? 2 : 0);
@@ -1215,7 +1216,7 @@ void homeSkyTick() {
 void drawCarry(bool up, int x, int y, int S) { drawSprite(env, x + 5 * S, y + 13 * S, S); drawBirdF(up, x, y, S, S); }
 void arrivalAnimation(const std::string& from) {
   const int S = 3, BW = 24 * S, BH = 21 * S + 4 * S + 12 * S;   // the bird plus the envelope under it
-  char h[40]; snprintf(h, sizeof h, "A postcard from %s*!", from.c_str());
+  char h[40]; snprintf(h, sizeof h, "A postcard from %s!", from.c_str());
   tft.fillScreen(SCREEN); text(h, 240, 24, SKY, &fonts::Font4, textdatum_t::top_center);
   const int ex = 240 - 7 * S, ey = 196;                         // where the envelope lands
   const int tx = ex - 5 * S, ty = ey - 13 * S;                  // the bird when the envelope is in its feet
@@ -1298,7 +1299,7 @@ void finishSend(const std::string& to, std::string& j) {
   std::string().swap(j);                // let go of the letter's memory before the home sky is rebuilt
   char m[40];
   if (to == "*") snprintf(m, sizeof m, "%s", radio ? "SENT TO EVERYONE!" : "SENT TO EVERYONE (CABLE)");
-  else snprintf(m, sizeof m, "SENT TO %s*", to.c_str());
+  else snprintf(m, sizeof m, "SENT TO %s", to.c_str());
   tft.fillScreen(SCREEN); toast(m); delay(1400);
   pts.clear(); strokes.clear(); t0 = 0; presetTo.clear(); page = 0;
   showHome();
@@ -1363,7 +1364,7 @@ void foldDraw(int stage) {
     tft.fillRect(prev.x, prev.y, prev.w, prev.h, SCREEN);
     drawSprite(env, FOLD_EX, FOLD_EY, FOLD_S);
     std::string n = foldTo() == "*" ? std::string("Everyone") : foldTo();
-    char l[24]; snprintf(l, sizeof l, "To %s*", n.c_str());
+    char l[24]; snprintf(l, sizeof l, "To %s", n.c_str());
     text(l, 240, FOLD_EY + FOLD_EH + 22, INK, &fonts::Font4, textdatum_t::middle_center);
     foldPushY0 = foldLastY; foldEnvY = FOLD_EY;
     foldBirdY = -1000;   // no bird yet: it only shows up to catch the envelope once it's pushed up
@@ -1517,7 +1518,7 @@ void showRead(int num) {
   std::string j(f.size(), '\0'); f.read((uint8_t*)&j[0], j.size()); f.close();
   if (!parseLetter(j, reading)) { showHome(); return; }
   screen = READ; btns.clear();
-  snprintf(readTab, sizeof readTab, "From %s*", reading.from.c_str()); addrTo = reading.to;
+  snprintf(readTab, sizeof readTab, "From %s", reading.from.c_str()); addrTo = reading.to;
   bool hasFront = false, hasBack = false; for (auto& st : reading.strokes) (st.side ? hasBack : hasFront) = true;
   onBack = !hasFront;
   pageTurn(paintReadStrip);
@@ -1537,7 +1538,7 @@ void mailArrived(const std::string& json) {
   std::string to = field(json, "to"), from = field(json, "from");
   if (me.empty() || !same(to, me)) return;
   if (screen == HOME) { page = 0; arrivalAnimation(from); showHome(); popNewTag(); }
-  else if (screen == WRITE && !drawing) { char m[40]; snprintf(m, sizeof m, "NEW POSTCARD FROM %s*", from.c_str()); toast(m); delay(1300); drawWriting(); }
+  else if (screen == WRITE && !drawing) { char m[40]; snprintf(m, sizeof m, "NEW POSTCARD FROM %s", from.c_str()); toast(m); delay(1300); drawWriting(); }
 }
 std::string serialLine;
 void pollSerial() {

@@ -29,3 +29,4 @@ White and blue only: --sky #2F86EB, --deep #1749A8, --ink #14357F, --line #C9DEF
 - Figma: page "Walkthrough · Postcards" is the current click-through (15 frames, flow "Bluebird Post · postcards"); "Walkthrough (old letter version)" is the earlier letter flow.
 
 - The Mac page's bird is the new design too (Dec 2): BIRD_ROWS big/small and BEHIND_ROWS are colour rows (o outline, d deep, w wing, s chest, y beak) read through BIRD_COL; the board uses the same 48x42 big poses.
+- Stars on names (Dec 2): only the person who is on gets a ★. On the Mac that's activeName (set by `LETTER {"hello"}` sign-in and by whoever is writing, LIVE start); every name goes through star(). On the board only "Hi, Name*" (the signed-in person) keeps it.

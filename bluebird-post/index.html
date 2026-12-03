@@ -449,7 +449,7 @@ body.present .envunder{width:16%;left:9%;top:58%}
         <canvas id="rLines" width="376" height="262"></canvas>
         <canvas id="rInk" width="376" height="262"></canvas>
         <canvas id="rCur" width="376" height="262"></canvas>
-        <div class="nametab" id="rTab">From Bluebird★</div>
+        <div class="nametab" id="rTab">From Bluebird</div>
        </div>
        <div class="face back"><div class="dogear" aria-hidden="true"></div>
         <canvas id="rLinesB" width="376" height="262"></canvas>
@@ -500,7 +500,7 @@ body.present .envunder{width:16%;left:9%;top:58%}
 <div class="tut reply" id="reply" hidden>
   <div class="tut-card reply-card" role="dialog" aria-labelledby="replyTo">
     <p class="label" id="replyTo">REPLY</p>
-    <div class="rpad"><canvas id="pLines" width="376" height="262"></canvas><canvas id="pInk" width="376" height="262"></canvas><div class="nametab" id="pTab">Devin★</div></div>
+    <div class="rpad"><canvas id="pLines" width="376" height="262"></canvas><canvas id="pInk" width="376" height="262"></canvas><div class="nametab" id="pTab">Devin</div></div>
     <div class="ptools"><button id="pPen" aria-pressed="true">PEN</button><button id="pFill" aria-pressed="false">FILL</button><button id="pErase" aria-pressed="false">ERASER</button><button id="pStamp" aria-pressed="false">STAMPS</button><button id="pUndo">UNDO</button><button id="pClear">CLEAR</button></div>
     <div class="pstrip" id="pStrip"></div>
     <div class="tut-nav"><label class="pname" for="replyName">FROM <input id="replyName" maxlength="12" autocomplete="off"></label><label class="pname" for="replyTo2">TO <select id="replyTo2"></select></label><span><button class="btn light" id="replyCancel">CANCEL</button> <button class="btn" id="replySend" disabled>SEND</button></span></div>
@@ -516,6 +516,8 @@ body.present .envunder{width:16%;left:9%;top:58%}
 /* ================= palette for drawing ================= */
 const C = {sky:'#2F86EB', deep:'#1749A8', ink:'#14357F', paper:'#FFFFFF', line:'#C9DEF8', wing:'#2270D6', beak:'#FFC21A', cloud:'#FFFFFF', cloudShade:'#D6E7FB'};
 const $ = id => document.getElementById(id);
+let activeName = '';   // the person signed in on the pen device right now: only their name gets the ★
+const star = n => { n = String(n ?? ''); return n + (activeName && n.trim().toLowerCase() === activeName.trim().toLowerCase() ? '★' : ''); };
 const AUTO_WALL = false;   // postcards only open when someone clicks them (no sample postcard at start, no idle replays; V still shows the whole wall)
 const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -811,7 +813,7 @@ function devLive(p, s, tap){
   if (!tap && now() - devLiveAt < 70) return; devLiveAt = now();
   liveEvent({e: tap ? 'tap' : 'pen', x: p[0], y: p[1], c: s.tool === 'erase' ? 0 : s.color, s: devBack ? 1 : 0});
 }
-const cardFor = to => !to || to === '*' ? 'everyone' : `${to}★`;
+const cardFor = to => !to || to === '*' ? 'everyone' : `${star(to)}`;
 const both = () => [...surfF.strokes, ...surfB.strokes].sort((a, b) => a.pts[0][2] - b.pts[0][2]);
 function setPrompt(){
   const em = document.createElement('em');
@@ -1150,7 +1152,7 @@ function prepCard(l){   // a fresh card: the front up if it has a picture, other
   rCard.clear(); rCardB.clear(); rcx.clearRect(0, 0, PW, PH); rcxB.clearRect(0, 0, PW, PH);
   for (const c of [rInk, rInkB]){ c.style.transition = 'none'; c.style.opacity = 1; void c.offsetWidth; c.style.transition = ''; }
   setFace(!l.strokes.some(s => !s.side), false);
-  $('rTab').textContent = `From ${l.from}★`; $('rTabB').textContent = l.to && l.to !== '*' ? `To ${l.to}★` : 'To everyone';
+  $('rTab').textContent = `From ${star(l.from)}`; $('rTabB').textContent = l.to && l.to !== '*' ? `To ${star(l.to)}` : 'To everyone';
 }
 function deliver(l){
   hideTutorial(); clearTimeout(idleTimer); wallInterrupt();
@@ -1163,12 +1165,12 @@ async function next(){
   const l = queue.shift(); if (!l) return;
   if (l.to && l.to !== '*' && !post.showPrivate){ busy = true; await toMailbox(l); busy = false; if (queue.length) next(); else armIdle(); return; }
   busy = true; $('replay').disabled = true; $('writeBack').disabled = true; $('wait').hidden = true;
-  $('status').textContent = l.to && l.to !== '*' ? `A postcard from ${l.from}★ to ${l.to}★ is on its way.` : `A postcard from ${l.from}★ to everyone is on its way.`;
+  $('status').textContent = l.to && l.to !== '*' ? `A postcard from ${star(l.from)} to ${star(l.to)} is on its way.` : `A postcard from ${star(l.from)} to everyone is on its way.`;
   const rp = $('rpaper'); rp.classList.remove('open'); $('envunder').classList.remove('show'); prepCard(l);
   const envEl = await envelopeFor(l);   // up onto the wire (or already there)
   await sleep(500);
   // the envelope opens, the postcard comes up out of it and grows, and the empty envelope drops away
-  setEnv(envEl, true, `from ${l.from}★`); sfx.open(); await sleep(380);
+  setEnv(envEl, true, `from ${star(l.from)}`); sfx.open(); await sleep(380);
   rp.classList.add('open'); envEl.classList.add('empty');
   await cardFromTo(envEl, true);
   setTimeout(() => envEl.remove(), 600);
@@ -1188,7 +1190,7 @@ async function replay(l, quick){   // quick: a second look (clicked on the wire)
   prepCard(l);
   // the room goes quiet and the bird hops onto the card to watch
   scene.classList.add('writing');
-  $('status').textContent = `${l.from}★'s postcard is coming to life…`;
+  $('status').textContent = `${star(l.from)}'s postcard is coming to life…`;
   if (birdState === 'perch') await flyBird(perchPos(), watchPos(), 700, false);
   birdState = 'watch';
   // the invisible hand: a small nib that follows the drawing, with sparks of fresh ink
@@ -1206,9 +1208,9 @@ async function replay(l, quick){   // quick: a second look (clicked on the wire)
   };
   const front = l.strokes.filter(s => !s.side), back = l.strokes.filter(s => s.side);
   // the front draws itself, the card turns over, and the message writes itself
-  if (front.length){ $('status').textContent = `${l.from}★ drew the front…`; await playStrokes(rCard, front, {skip: () => skipping, onFrame: nib(rcx), speed: quick ? 2.2 : 1}); rcx.clearRect(0, 0, PW, PH); scratchLevel(0); }
+  if (front.length){ $('status').textContent = `${star(l.from)} drew the front…`; await playStrokes(rCard, front, {skip: () => skipping, onFrame: nib(rcx), speed: quick ? 2.2 : 1}); rcx.clearRect(0, 0, PW, PH); scratchLevel(0); }
   if (back.length && !front.length){   // the Mac shows the picture side; the message stays for the device (old message-only cards still show)
-    $('status').textContent = `${l.from}★ wrote on the back…`;
+    $('status').textContent = `${star(l.from)} wrote on the back…`;
     await playStrokes(rCardB, back, {skip: () => skipping, onFrame: nib(rcxB), speed: quick ? 2.2 : 1}); rcxB.clearRect(0, 0, PW, PH);
   }
   scratchLevel(0);
@@ -1218,7 +1220,7 @@ async function replay(l, quick){   // quick: a second look (clicked on the wire)
   scene.classList.remove('writing');
   await flyBird(watchPos(), perchPos(), 700, true); birdState = 'perch';
   $('replay').disabled = false; $('writeBack').disabled = false;
-  $('status').textContent = back.length && front.length ? `Postcard from ${l.from}★, ${time(l.at)}. The message is waiting on the pen device.` : `Postcard from ${l.from}★, ${time(l.at)}.`;
+  $('status').textContent = back.length && front.length ? `Postcard from ${star(l.from)}, ${time(l.at)}. The message is waiting on the pen device.` : `Postcard from ${star(l.from)}, ${time(l.at)}.`;
 }
 /* the ending: some of the ink lifts off the card as little birds, and the card fades but stays visible */
 async function inkTakesFlight(){
@@ -1288,7 +1290,7 @@ function hangCard(l, i, drop){
   b.type = 'button'; placeOnWire(b, i); b.style.zIndex = 20 - i;
   b.style.setProperty('--r', '0deg');   // pixel art hangs straight (a tilt would blur its pixels); it only swings while moving
   if (priv){   // sealed: an envelope with who it's for, never the picture
-    setEnv(b, false, `${l.to}★`);
+    setEnv(b, false, `${star(l.to)}`);
     b.setAttribute('aria-label', `Sealed postcard from ${l.from} for ${l.to}, ${time(l.at)}`);
   } else {
     b.appendChild(pixThumb(l));
@@ -1344,7 +1346,7 @@ async function riseOnto(from, to, start){
     bx.drawImage(ENV[0], Math.round(px + 5), Math.round(py + 13)); bx.drawImage(flap(now()), Math.round(px), Math.round(py)); });
   await room;
   const b = el('div', 'cork-card sealed new drop'); placeOnWire(b, 0); b.style.zIndex = 21;
-  b.style.setProperty('--r', '0deg'); setEnv(b, false, to && to !== '*' ? `${to}★` : `from ${from}★`);
+  b.style.setProperty('--r', '0deg'); setEnv(b, false, to && to !== '*' ? `${star(to)}` : `from ${star(from)}`);
   $('cork').appendChild(b); sfx.clip();
   // a little hop over to its spot on the wire
   const [px1, py1] = perchPos();
@@ -1399,7 +1401,7 @@ async function pinUp(l){   // the card shrinks back down onto the wire and hangs
 function openPinned(l, card){
   sfx.tap();
   if (isPrivate(l) && !post.showPrivate){
-    $('status').textContent = `Sealed for ${l.to}★. ${l.to} reads it on the pen device.`;
+    $('status').textContent = `Sealed for ${star(l.to)}. ${l.to} reads it on the pen device.`;
     card.classList.remove('shake'); void card.offsetWidth; card.classList.add('shake'); return;
   }
   if (busy) return; wallInterrupt(); busy = true; $('wait').hidden = true;
@@ -1477,7 +1479,7 @@ function cardMenu(l){
     const sr = scene.getBoundingClientRect(), pr = rp.getBoundingClientRect();
     hint.style.top = Math.round(pr.bottom - sr.top + 12) + 'px'; scene.appendChild(hint);
     setTimeout(() => hint.style.opacity = 0, 3500);
-    $('status').textContent = canFlip ? `Postcard from ${l.from}★. Turn it over to read the message.` : `Postcard from ${l.from}★, ${time(l.at)}.`;
+    $('status').textContent = canFlip ? `Postcard from ${star(l.from)}. Turn it over to read the message.` : `Postcard from ${star(l.from)}, ${time(l.at)}.`;
     if (canFlip) rp.classList.add('flippable');
     let timer = 0, wrote = false, turning = false, drag = null;
     const idle = () => { clearTimeout(timer); timer = setTimeout(finish, 20000); };
@@ -1489,7 +1491,7 @@ function cardMenu(l){
       const toBack = !flipper.classList.contains('flipped');
       if (reduce) setFace(toBack, false);
       else { const pl = peel || startPeel(rp); peel = null; await pl.run(-pl.L, 70); pl.end(true); }
-      if (toBack && !wrote){ wrote = true; await sleep(120); $('status').textContent = `${l.from}★ wrote…`; await playStrokes(rCardB, back, {speed: 2.2}); }
+      if (toBack && !wrote){ wrote = true; await sleep(120); $('status').textContent = `${star(l.from)} wrote…`; await playStrokes(rCardB, back, {speed: 2.2}); }
       turning = false; idle();
     }
     const down = e => {
@@ -1539,8 +1541,8 @@ function renderShelf(keepWire){
   const ul = $('letters'); ul.textContent = '';
   for (const l of shelf){
     const li = document.createElement('li'), b = document.createElement('button');
-    b.textContent = l.to && l.to !== '*' ? `${l.from}★ → ${l.to}★ · ${time(l.at)}` : `${l.from}★ · ${time(l.at)}`;
-    b.onclick = () => { if (busy) return; busy = true; $('rTab').textContent = `${l.from}★`; $('rpaper').classList.add('open'); $('envunder').classList.add('show'); $('wait').hidden = true; replay(l).then(() => busy = false); };
+    b.textContent = l.to && l.to !== '*' ? `${star(l.from)} → ${star(l.to)} · ${time(l.at)}` : `${star(l.from)} · ${time(l.at)}`;
+    b.onclick = () => { if (busy) return; busy = true; $('rTab').textContent = `${star(l.from)}`; $('rpaper').classList.add('open'); $('envunder').classList.add('show'); $('wait').hidden = true; replay(l).then(() => busy = false); };
     li.appendChild(b); ul.appendChild(li);
   }
   $('emptyShelf').hidden = shelf.length > 0;
@@ -1663,7 +1665,7 @@ function handleLine(line){
   if (!line.startsWith('LETTER ')) return;
   try {
     const j = JSON.parse(line.slice(7));
-    if (j.hello){ addName(j.hello); $('status').textContent = `${cleanName(j.hello)}★ just signed in on the device.`; return; }
+    if (j.hello){ activeName = cleanName(j.hello); if (!busy && !rising && !pendingEnv) renderBoard(); addName(j.hello); $('status').textContent = `${star(cleanName(j.hello))} just signed in on the device.`; return; }
     const l = fromDevice(j); if (l.strokes.length){ addName(l.from); if (l.to !== '*') addName(l.to); deliver(l); }
   }
   catch (e) { $('status').textContent = 'A postcard arrived incomplete. Try sending it again.'; }
@@ -1703,7 +1705,7 @@ const syncPad = () => { for (const [id, k] of [['pPen', 'pen'], ['pFill', 'fill'
 const pickPad = t => { padSt.tool = t; sfx.tap(); syncPad(); renderStrip($('pStrip'), padSt, syncPad, 'px', 1); };
 $('pPen').onclick = () => pickPad('pen'); $('pFill').onclick = () => pickPad('fill'); $('pErase').onclick = () => pickPad('erase'); $('pStamp').onclick = () => pickPad('stamp');
 $('pUndo').onclick = () => { sfx.tap(); pad.undo(); }; $('pClear').onclick = () => { sfx.tap(); pad.clear(); };
-$('replyName').addEventListener('input', () => { $('pTab').textContent = `${$('replyName').value.trim() || 'Friend'}★`; });
+$('replyName').addEventListener('input', () => { $('pTab').textContent = `${star($('replyName').value.trim() || 'Friend')}`; });
 renderStrip($('pStrip'), padSt, syncPad, 'px', 1);
 function openWriteBack(){
   if (busy || !$('reply').hidden) return;
@@ -1713,7 +1715,7 @@ function openWriteBack(){
   for (const n of post.names){ const o = document.createElement('option'); o.value = o.textContent = n; sel.appendChild(o); }
   if (!post.names.length){ const o = document.createElement('option'); o.value = o.textContent = to; sel.appendChild(o); }
   sel.value = current && post.names.includes(current.from) ? current.from : (sel.options[0] && sel.options[0].value);
-  if (!$('replyName').value) $('replyName').value = 'Mac'; $('pTab').textContent = `${$('replyName').value.trim() || 'Friend'}★`;
+  if (!$('replyName').value) $('replyName').value = 'Mac'; $('pTab').textContent = `${star($('replyName').value.trim() || 'Friend')}`;
   pad.clear(); pickPad('pen'); hideTutorial(); clearTimeout(idleTimer);
   $('reply').hidden = false;
 }
@@ -1729,8 +1731,8 @@ $('replySend').onclick = async () => {
   // the bird carries it from the middle of the screen into their mailbox
   await toMailbox(l, [Math.round(SW / 2 - 7), Math.round(SH * .45)]);
   busy = false; $('writeBack').disabled = false; $('replay').disabled = !current;
-  if (await sendToDevice(toDeviceJson(from, strokes, to))) $('status').textContent = `Your postcard is flying to the device for ${to}★…`;
-  else if (!present()){ $('status').textContent = `${to}★ will find it in their mailbox on the device.`; webDeviceNotify(l); }
+  if (await sendToDevice(toDeviceJson(from, strokes, to))) $('status').textContent = `Your postcard is flying to the device for ${star(to)}…`;
+  else if (!present()){ $('status').textContent = `${star(to)} will find it in their mailbox on the device.`; webDeviceNotify(l); }
   else $('status').textContent = 'Connect the device (top right) so postcards can reach it.';
   armIdle();
 };
@@ -1740,7 +1742,7 @@ async function webDeviceReceive(l){
   sfx.chirp();
   await anim(900, k => { const e = easeInOut(k); fx.clearRect(0, 0, 240, 160); const x = 250 - 140 * e, y = 10 + 40 * e; fx.drawImage(ENV[0], Math.round(x + 5), Math.round(y + 13)); drawOn(fx, flap(now()), Math.round(x), Math.round(y), true); });
   fx.clearRect(0, 0, 240, 160); fx.drawImage(ENV[0], 113, 64);
-  const note = document.createElement('button'); note.className = 'mailnote'; note.textContent = `NEW POSTCARD FROM ${l.from.toUpperCase()}★ · TAP TO SEE`; $('screen').appendChild(note);
+  const note = document.createElement('button'); note.className = 'mailnote'; note.textContent = `NEW POSTCARD FROM ${star(l.from.toUpperCase())} · TAP TO SEE`; $('screen').appendChild(note);
   note.onclick = async () => {
     note.remove(); fx.clearRect(0, 0, 240, 160); sfx.open();
     const restore = await showCardOnDevice(l);
@@ -1766,7 +1768,7 @@ function renderWall(){
   const w = $('wall'); w.textContent = ''; scene.classList.toggle('has-wall', post.names.length > 0);
   for (const n of post.names){
     const c = document.createElement('button'); c.className = 'cubby'; c.dataset.name = n.toLowerCase();
-    const b = document.createElement('b'); b.textContent = `${n}★`;
+    const b = document.createElement('b'); b.textContent = `${star(n)}`;
     const slot = document.createElement('span'); slot.className = 'slot';
     const count = lettersTo(n).length;
     for (let i = 0; i < Math.min(count, 3); i++) slot.appendChild(document.createElement('i'));
@@ -1774,9 +1776,9 @@ function renderWall(){
     c.append(b, slot); c.title = `${n}'s mailbox`;
     c.onclick = () => {
       const mine = lettersTo(n);
-      if (!mine.length){ $('status').textContent = `${n}★'s mailbox is empty.`; return; }
-      if (!post.showPrivate){ $('status').textContent = `${mine.length} postcard${mine.length > 1 ? 's' : ''} for ${n}★, sealed. ${n} sees them on the device.`; return; }
-      if (busy) return; busy = true; const l = mine[0]; $('rTab').textContent = `${l.from}★`; $('rpaper').classList.add('open'); $('envunder').classList.add('show'); $('wait').hidden = true;
+      if (!mine.length){ $('status').textContent = `${star(n)}'s mailbox is empty.`; return; }
+      if (!post.showPrivate){ $('status').textContent = `${mine.length} postcard${mine.length > 1 ? 's' : ''} for ${star(n)}, sealed. ${n} sees them on the device.`; return; }
+      if (busy) return; busy = true; const l = mine[0]; $('rTab').textContent = `${star(l.from)}`; $('rpaper').classList.add('open'); $('envunder').classList.add('show'); $('wait').hidden = true;
       replay(l).then(() => { busy = false; armIdle(); });
     };
     w.appendChild(c);
@@ -1786,7 +1788,7 @@ function cubbyOf(n){ return $('wall').querySelector(`[data-name="${CSS.escape(St
 /* the bird flies a sealed letter into someone's mailbox on the wall */
 async function toMailbox(l){   // a private postcard: it stays on the wire as a sealed envelope "for Name"
   addName(l.to); renderWall();
-  $('status').textContent = `${l.from}★ sent a postcard to ${l.to}★.`;
+  $('status').textContent = `${star(l.from)} sent a postcard to ${star(l.to)}.`;
   $('wait').hidden = true; hideTutorial();
   const b = await envelopeFor(l);
   l.pinned = true; b.remove(); renderBoard();
@@ -1803,7 +1805,7 @@ function showView(v){
   document.querySelectorAll('#screen .mailnote').forEach(n => n.remove());
   if (v === 'who'){
     dui.append(el('h3', '', 'Who are you?'), el('p', 'sub', 'Tap your name, or add yourself.'));
-    const g = el('div', 'dgrid'); for (const n of post.names) g.appendChild(dbtn(`${n}★`, '', () => signIn(n)));
+    const g = el('div', 'dgrid'); for (const n of post.names) g.appendChild(dbtn(`${star(n)}`, '', () => signIn(n)));
     g.appendChild(dbtn("I'M NEW +", 'primary', () => { typed = ''; showView('type'); })); dui.appendChild(g);
   } else if (v === 'type'){
     dui.append(el('h3', '', 'Type your name'));
@@ -1815,16 +1817,16 @@ function showView(v){
     keys.appendChild(last); dui.appendChild(keys);
   } else if (v === 'home'){
     const mine = lettersTo(name);
-    dui.append(el('h3', '', `Hi, ${name}★`), el('p', 'sub', mine.length ? `You have ${mine.length} postcard${mine.length > 1 ? 's' : ''}.` : 'No postcards yet. Make someone one!'));
+    dui.append(el('h3', '', `Hi, ${star(name)}`), el('p', 'sub', mine.length ? `You have ${mine.length} postcard${mine.length > 1 ? 's' : ''}.` : 'No postcards yet. Make someone one!'));
     const list = el('div', 'mlist');
-    for (const l of mine.slice(0, 6)){ const b = dbtn(`From ${l.from}★ · ${time(l.at)}`, '', () => readLetter(l)); if (!l.read) b.appendChild(el('span', 'new', 'NEW')); list.appendChild(b); }
+    for (const l of mine.slice(0, 6)){ const b = dbtn(`From ${star(l.from)} · ${time(l.at)}`, '', () => readLetter(l)); if (!l.read) b.appendChild(el('span', 'new', 'NEW')); list.appendChild(b); }
     dui.appendChild(list);
     const r = el('div', 'drow'); r.append(dbtn('NOT YOU?', 'light', () => { name = 'Devin'; showView('who'); }), dbtn('POSTCARD +', 'primary', () => showView('to')));
     dui.appendChild(r);
   } else if (v === 'to'){
     dui.append(el('h3', '', 'Who is it for?'));
     dui.appendChild(dbtn('EVERYONE (the big screen)', 'primary', () => { presetTo = '*'; startWriting(); }));
-    const g = el('div', 'dgrid'); for (const n of post.names) if (!same(n, name)) g.appendChild(dbtn(`${n}★`, '', () => { presetTo = n; startWriting(); }));
+    const g = el('div', 'dgrid'); for (const n of post.names) if (!same(n, name)) g.appendChild(dbtn(`${star(n)}`, '', () => { presetTo = n; startWriting(); }));
     if (!g.children.length) g.appendChild(el('p', 'sub', 'Nobody else has signed in yet.'));
     dui.appendChild(g);
     dui.appendChild(dbtn('BACK', 'light', () => showView('home')));
@@ -1853,9 +1855,9 @@ async function showCardOnDevice(l){
   const dF = surfF.strokes, dB = surfB.strokes, wasBack = devBack;
   const front = l.strokes.filter(s => !s.side), back = l.strokes.filter(s => s.side);
   $('screen').classList.add('reading');
-  showDevSide(!front.length); $('ph').hidden = true; $('dTab').textContent = `From ${l.from}★`;
+  showDevSide(!front.length); $('ph').hidden = true; $('dTab').textContent = `From ${star(l.from)}`;
   if (front.length) await playStrokes(surfF.card, front); else surfF.card.clear();
-  if (back.length){ if (front.length){ await sleep(500); await flipDev(true); $('ph').hidden = true; $('dTab').textContent = `From ${l.from}★`; } await playStrokes(surfB.card, back); } else surfB.card.clear();
+  if (back.length){ if (front.length){ await sleep(500); await flipDev(true); $('ph').hidden = true; $('dTab').textContent = `From ${star(l.from)}`; } await playStrokes(surfB.card, back); } else surfB.card.clear();
   return () => { surfF.strokes = dF; surfB.strokes = dB; surfF.card.redraw(dF); surfB.card.redraw(dB); $('screen').classList.toggle('reading', devView === 'read'); showDevSide(wasBack); };
 }
 async function readLetter(l){
@@ -1870,7 +1872,7 @@ $('homeBtn').onclick = () => { sfx.tap(); presetTo = null; showView('home'); liv
 function webDeviceNotify(l){
   if (!same(l.to, name)) return;
   if (devView === 'home'){ showView('home'); return; }
-  const note = el('button', 'mailnote', `NEW POSTCARD FROM ${l.from.toUpperCase()}★ · TAP TO SEE`); $('screen').appendChild(note);
+  const note = el('button', 'mailnote', `NEW POSTCARD FROM ${star(l.from.toUpperCase())} · TAP TO SEE`); $('screen').appendChild(note);
   note.onclick = () => { note.remove(); readLetter(l); };
 }
 
@@ -1938,12 +1940,12 @@ function armIdle(){
    being used, the card turning when they FLIP), never WHAT: the drawing itself only appears when it's delivered. */
 const live = {on: false, from: '', to: '*', side: 1, pen: null, disp: null, ink: 1, at: 0, bursts: [], timer: null, raf: 0, starting: null};
 function liveStatus(){
-  const who = live.from ? `${cleanName(live.from)}★` : 'Someone', to = live.to && live.to !== '*' ? `${cleanName(live.to)}★` : 'everyone';
+  const who = live.from ? `${star(cleanName(live.from))}` : 'Someone', to = live.to && live.to !== '*' ? `${star(cleanName(live.to))}` : 'everyone';
   $('status').textContent = live.side ? `${who} is writing a postcard to ${to}…` : `${who} is drawing the front of a postcard for ${to}…`;
 }
 function liveTabs(){
-  $('rTab').textContent = live.from ? `From ${cleanName(live.from)}★` : 'A new postcard';
-  $('rTabB').textContent = live.to && live.to !== '*' ? `To ${cleanName(live.to)}★` : 'To everyone';
+  $('rTab').textContent = live.from ? `From ${star(cleanName(live.from))}` : 'A new postcard';
+  $('rTabB').textContent = live.to && live.to !== '*' ? `To ${star(cleanName(live.to))}` : 'To everyone';
 }
 function liveEvent(j){
   if (!j || typeof j !== 'object') return;
@@ -1979,6 +1981,7 @@ function ghost(side, x, y, ink, tap){
   cx.restore(); g[side] = tap ? null : [x, y, t];
 }
 function liveBegin(j, side){
+  if (j.from) activeName = String(j.from);   // whoever is writing is on
   live.on = true; live.from = String(j.from || ''); live.to = String(j.to || '*'); live.side = side;
   live.pen = null; live.disp = null; live.bursts = []; live.ghost = null;
   hideTutorial(); clearTimeout(idleTimer); $('wait').hidden = true;
@@ -2031,7 +2034,7 @@ function liveStop(quick){
   if (quick){ if (birdState === 'watch') birdState = 'perch'; return; }
   const from = birdState === 'watch' ? watchPos() : null;
   $('rpaper').classList.remove('open'); $('envunder').classList.remove('show'); scene.classList.remove('writing');
-  $('wait').hidden = false; $('status').textContent = current ? `Postcard from ${current.from}★, ${time(current.at)}. Press REPLY to answer it.` : 'Make a postcard on the pen device and press Send.';
+  $('wait').hidden = false; $('status').textContent = current ? `Postcard from ${star(current.from)}, ${time(current.at)}. Press REPLY to answer it.` : 'Make a postcard on the pen device and press Send.';
   (live.starting || Promise.resolve()).then(async () => {
     if (live.on || busy) return;
     if (from && birdState === 'watch') await flyBird(from, perchPos(), 700, true);
@@ -2068,7 +2071,7 @@ async function printSide(l, side){
   const x = cv.getContext('2d'); x.fillStyle = C.paper; x.fillRect(0, 0, PRINT_W, PRINT_H);
   const ox = Math.round((PRINT_W - PW * k) / 2); x.drawImage(sideCanvas(l, side, k), ox, 0);
   // the name tab, as on screen
-  const label = side ? (l.to && l.to !== '*' ? `To ${l.to}★` : 'To everyone') : `From ${l.from}★`;
+  const label = side ? (l.to && l.to !== '*' ? `To ${star(l.to)}` : 'To everyone') : `From ${star(l.from)}`;
   x.font = `${Math.round(13 * k)}px DotGothic16, monospace`; const tw = Math.max(110 * k, x.measureText(label).width + 20 * k);
   x.fillStyle = C.sky; x.fillRect(ox, 0, tw, 20 * k); x.fillStyle = C.deep; x.fillRect(ox + tw, 0, 2 * k, 22 * k); x.fillRect(ox, 20 * k, tw + 2 * k, 2 * k);
   x.fillStyle = C.paper; x.textBaseline = 'middle'; x.fillText(label, ox + 8 * k, 10.5 * k);
@@ -2088,7 +2091,7 @@ async function printSide(l, side){
     // where it came from, small, under the address lines
     x.fillStyle = C.sky; x.textAlign = 'left'; x.font = `${Math.round(5.2 * k)}px DotGothic16, monospace`;
     const when = l.at.toLocaleDateString('en-US', {month: 'short', day: 'numeric', year: 'numeric'});
-    x.fillText(`From ${l.from}★ · Bluebird Post`, ox + 250 * k, 232 * k); x.fillText(`${when}, ${time(l.at)}`, ox + 250 * k, 241 * k);
+    x.fillText(`From ${star(l.from)} · Bluebird Post`, ox + 250 * k, 232 * k); x.fillText(`${when}, ${time(l.at)}`, ox + 250 * k, 241 * k);
   }
   return cv;
 }
@@ -2156,7 +2159,7 @@ function openWallView(){
   if (!list.length){ const p = el('p', 'wv-empty', 'Postcards sent to EVERYONE today will be pinned here.'); grid.appendChild(p); }
   list.forEach((l, i) => {
     const b = el('button', 'wv-card'); b.type = 'button'; b.setAttribute('aria-label', `Postcard from ${l.from}, ${time(l.at)}. Play it again`);
-    const t = thumbOf(l); t.style.setProperty('--r', `${tilt(i) / 2}deg`); b.append(t, `from ${l.from}★ · ${time(l.at)}`);
+    const t = thumbOf(l); t.style.setProperty('--r', `${tilt(i) / 2}deg`); b.append(t, `from ${star(l.from)} · ${time(l.at)}`);
     b.onclick = () => { if (busy) return; closeWallView(); wallInterrupt(); busy = true; const card = wireCardOf(l); prepCard(l); $('wait').hidden = true; openFrom(card).then(() => replay(l, true)).then(() => cardMenu(l)).then(() => closeInto(card)).then(() => { busy = false; armIdle(); }); };
     grid.appendChild(b);
   });
@@ -2179,7 +2182,7 @@ $('wvPoster').onclick = async () => {
     x.fillStyle = C.deep; x.fillRect(px + 12, py + 12, w, h);
     x.drawImage(sideCanvas(l, 0, w / PW), px, py, w, h);
     x.strokeStyle = C.deep; x.lineWidth = 6; x.strokeRect(px + 3, py + 3, w - 6, h - 6);
-    x.fillStyle = C.deep; x.font = `${Math.round(34 * Math.max(.7, s))}px DotGothic16, monospace`; x.fillText(`from ${l.from}★ · ${time(l.at)}`, px, py + h + 58 * s);
+    x.fillStyle = C.deep; x.font = `${Math.round(34 * Math.max(.7, s))}px DotGothic16, monospace`; x.fillText(`from ${star(l.from)} · ${time(l.at)}`, px, py + h + 58 * s);
   });
   x.fillStyle = C.sky; x.fillRect(0, H - 110, W, 110); x.fillStyle = C.paper; x.textAlign = 'center'; x.font = '36px DotGothic16, monospace';
   x.fillText('Made by hand on the Bluebird pen device, carried by a pixel bird to the big screen.', W / 2, H - 42);
