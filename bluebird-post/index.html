@@ -186,14 +186,14 @@ body:not(.backup) #writeBack{display:none}
 .pole.r{left:auto;right:3.4%}
 .pole i{position:absolute;left:-180%;right:-180%;top:4%;height:3.5%;min-height:5px;background:var(--deep);border:2px solid var(--ink)}
 .cork-empty{position:absolute;left:0;right:0;top:34%;margin:0;text-align:center;font-family:var(--display);font-size:clamp(9px,1.4cqw,15px);letter-spacing:.08em;color:var(--paper);opacity:.85}
-.cork-card{position:absolute;height:38%;aspect-ratio:376/262;transform:translate(-50%,0) rotate(var(--r,0deg));transform-origin:50% 0;background:var(--paper);border:2px solid var(--deep);
-  box-shadow:3px 3px 0 rgba(20,53,127,.45);padding:0;cursor:pointer;pointer-events:auto;
+.cork-card{position:absolute;height:38%;aspect-ratio:376/262;transform:translate(-50%,0) rotate(var(--r,0deg));transform-origin:50% 0;background:var(--paper);border:4px solid var(--deep);
+  box-shadow:4px 4px 0 var(--ink);padding:0;cursor:pointer;pointer-events:auto;
   transition:left .65s cubic-bezier(.4,0,.3,1),top .65s cubic-bezier(.4,0,.3,1),transform .3s,opacity .5s}
 .cork-card:hover{transform:translate(-50%,0) rotate(var(--r,0deg)) scale(1.04)}
 .cork-card canvas{display:block;width:100%;height:100%;image-rendering:pixelated}
-.cork-card::before{content:"";position:absolute;left:50%;top:-9%;width:5%;height:18%;transform:translateX(-50%);background:var(--beak);border:2px solid var(--deep);border-radius:1px;z-index:1}
+.cork-card::before{content:"";position:absolute;left:50%;top:-16px;width:8px;height:16px;transform:translateX(-50%);background:var(--beak);border:4px solid var(--ink);z-index:1}
 .cork-card.new{height:45%}
-.cork-card.new::before{content:"NEW";width:auto;height:auto;top:-13%;padding:1px 6px;font:700 clamp(8px,1.2cqw,14px)/1.3 var(--display);color:var(--ink)}
+.cork-card.new::before{content:"NEW";width:auto;height:auto;top:-22px;padding:0 6px;font:700 clamp(8px,1.2cqw,14px)/1.3 var(--display);color:var(--ink)}
 .cork-card.drop{animation:clipSwing 1s ease-out both}
 @keyframes clipSwing{0%{transform:translate(-50%,-6%) rotate(calc(var(--r,0deg) + 16deg))}35%{transform:translate(-50%,0) rotate(calc(var(--r,0deg) - 9deg))}65%{transform:translate(-50%,0) rotate(calc(var(--r,0deg) + 4deg))}100%{transform:translate(-50%,0) rotate(var(--r,0deg))}}
 .cork-card.slide{animation:slideSwing .9s ease-out}
@@ -218,13 +218,13 @@ body:not(.backup) #writeBack{display:none}
 @keyframes earLift{50%{width:9%}}
 .cardhint{position:absolute;left:50%;transform:translateX(-50%);z-index:6;margin:0;font-family:var(--display);font-size:clamp(10px,1.1cqw,13px);letter-spacing:.06em;color:var(--paper);text-shadow:1px 1px 0 var(--deep),-1px -1px 0 var(--deep);opacity:.9;white-space:nowrap;pointer-events:none;transition:opacity .6s}
 .cork-card.waiting{animation:waitWiggle 1.1s ease-in-out infinite}
-.cork-card.waiting::before{content:"• • •";width:auto;height:auto;top:-13%;padding:0 5px;font:700 clamp(8px,1.2cqw,14px)/1.3 var(--display);color:var(--ink)}
+.cork-card.waiting::before{content:"• • •";width:auto;height:auto;top:-22px;padding:0 5px;font:700 clamp(8px,1.2cqw,14px)/1.3 var(--display);color:var(--ink)}
 @keyframes waitWiggle{0%,100%{transform:translate(-50%,0) rotate(calc(var(--r,0deg) - 3deg))}50%{transform:translate(-50%,0) rotate(calc(var(--r,0deg) + 3deg))}}
 @keyframes pinShake{25%{transform:translate(-50%,0) rotate(calc(var(--r,0deg) + 6deg))}75%{transform:translate(-50%,0) rotate(calc(var(--r,0deg) - 6deg))}}
 .scene.writing .cork-card{opacity:.45}
 .scene.has-board .hush{display:none}   /* the sky stays bright while a postcard draws itself; only the wire fades */
-.cork-card.sealed svg{position:absolute;inset:0;width:100%;height:100%}
-.cork-card.sealed span{position:absolute;left:0;right:0;bottom:10%;text-align:center;font:700 clamp(11px,2.1cqw,24px) var(--body);color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:0 6%}
+.cork-card.sealed canvas{position:absolute;inset:0}
+.cork-card.sealed span{position:absolute;left:0;right:0;bottom:9%;text-align:center;font:700 clamp(9px,1.35cqw,16px) var(--display);color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:0 6%}
 .scene.has-board .rpaper{top:35%;width:46%;z-index:3}
 .scene.has-board .envunder{top:30%;width:22%;z-index:3}
 .scene.has-board .wait{bottom:37%}
@@ -1168,7 +1168,7 @@ async function next(){
   const envEl = await envelopeFor(l);   // up onto the wire (or already there)
   await sleep(500);
   // the envelope opens, the postcard comes up out of it and grows, and the empty envelope drops away
-  envEl.innerHTML = ENV_SVG(true); envEl.appendChild(el('span', '', `from ${l.from}★`)); sfx.open(); await sleep(380);
+  setEnv(envEl, true, `from ${l.from}★`); sfx.open(); await sleep(380);
   rp.classList.add('open'); envEl.classList.add('empty');
   await cardFromTo(envEl, true);
   setTimeout(() => envEl.remove(), 600);
@@ -1245,20 +1245,53 @@ const hashOf = l => { let h = 7; for (const ch of String(+l.at) + l.from) h = (h
 const boardList = () => shelf.filter(l => l.pinned !== false).slice(0, BOARD_MAX);
 const isPrivate = l => !!(l.to && l.to !== '*');
 // a sealed envelope, like the ones on the pen device's "Who is it for?" screen: flap, yellow stamp, the name big
-const ENV_SVG = open => open
-  ? '<svg viewBox="0 0 100 70" preserveAspectRatio="none" aria-hidden="true"><path d="M2 3 L50 -34 L98 3" fill="#EEF5FF" stroke="#1749A8" stroke-width="2.5"/><rect x="78" y="10" width="15" height="19" fill="#FFC21A" stroke="#14357F" stroke-width="2"/></svg>'
-  : '<svg viewBox="0 0 100 70" preserveAspectRatio="none" aria-hidden="true"><path d="M2 3 L50 36 L98 3" fill="none" stroke="#1749A8" stroke-width="2.5"/><rect x="78" y="10" width="15" height="19" fill="#FFC21A" stroke="#14357F" stroke-width="2"/><rect x="83" y="16" width="5" height="6" fill="#fff"/></svg>';
+// the wire's cards are pixel art like the rest of the scene: drawn small (about 1 pixel per 4 on screen) and scaled up
+// with hard edges. A postcard's picture is shrunk block by block, keeping any ink in a block (so thin lines stay bold).
+const PIXW = 60, PIXH = 42, pixThumbs = new WeakMap();
+function pixThumb(l){
+  let t = pixThumbs.get(l);
+  if (!t){
+    const big = sideCanvas(l, 0, 1), d = big.getContext('2d').getImageData(0, 0, big.width, big.height).data, bw = big.width, bh = big.height;
+    t = document.createElement('canvas'); t.width = PIXW; t.height = PIXH; const x = t.getContext('2d'), img = x.createImageData(PIXW, PIXH);
+    for (let by = 0; by < PIXH; by++) for (let bxx = 0; bxx < PIXW; bxx++){
+      const x0 = Math.floor(bxx * bw / PIXW), x1 = Math.floor((bxx + 1) * bw / PIXW), y0 = Math.floor(by * bh / PIXH), y1 = Math.floor((by + 1) * bh / PIXH);
+      const count = new Map(); let best = 0, col = 0xFFFFFF;
+      for (let y = y0; y < y1; y++) for (let xx = x0; xx < x1; xx++){
+        const i = (y * bw + xx) * 4, r = d[i], g = d[i + 1], bl = d[i + 2];
+        if (r > 235 && g > 235 && bl > 235) continue;   // paper
+        const k = (r >> 3) << 10 | (g >> 3) << 5 | (bl >> 3), c = (count.get(k) || 0) + 1; count.set(k, c);
+        if (c > best){ best = c; col = r << 16 | g << 8 | bl; }
+      }
+      const o = (by * PIXW + bxx) * 4; img.data[o] = col >> 16; img.data[o + 1] = col >> 8 & 255; img.data[o + 2] = col & 255; img.data[o + 3] = 255;
+    }
+    x.putImageData(img, 0, 0); pixThumbs.set(l, t);
+  }
+  const c = document.createElement('canvas'); c.width = PIXW; c.height = PIXH; c.getContext('2d').drawImage(t, 0, 0); return c;
+}
+// a pixel envelope: the flap's V in steps and a yellow stamp; open, the flap is up and the inside shows
+function envPix(open){
+  const c = document.createElement('canvas'); c.width = PIXW; c.height = PIXH; const x = c.getContext('2d');
+  const px = (a, b2, col) => { x.fillStyle = col; x.fillRect(a, b2, 1, 1); };
+  x.fillStyle = C.paper; x.fillRect(0, 0, PIXW, PIXH);
+  const mid = PIXW / 2, depth = 19;
+  for (let i = 0; i <= mid; i++){ const y = Math.round(i / mid * depth);
+    if (open){ x.fillStyle = '#EEF5FF'; x.fillRect(i, 0, 1, y); x.fillRect(PIXW - 1 - i, 0, 1, y); }
+    else { px(i, y, C.deep); px(PIXW - 1 - i, y, C.deep); px(i, y + 1, C.deep); px(PIXW - 1 - i, y + 1, C.deep); } }
+  x.fillStyle = C.ink; x.fillRect(PIXW - 13, 3, 9, 11); x.fillStyle = C.beak; x.fillRect(PIXW - 12, 4, 7, 9); x.fillStyle = C.paper; x.fillRect(PIXW - 10, 7, 3, 3);
+  return c;
+}
+function setEnv(b, open, label){ b.textContent = ''; b.appendChild(envPix(open)); if (label) b.appendChild(el('span', '', label)); }
 function placeOnWire(b, i){ const x = WIRE_X[i] / 100; b.style.left = WIRE_X[i] + '%'; b.style.top = (wireY(x) - 1.5) + '%'; }
 function hangCard(l, i, drop){
   const priv = isPrivate(l), h = hashOf(l);
   const b = el('button', 'cork-card' + (i === 0 ? ' new' : '') + (priv ? ' sealed' : '') + (drop ? ' drop' : ''));
   b.type = 'button'; placeOnWire(b, i); b.style.zIndex = 20 - i;
-  b.style.setProperty('--r', ((h >> 4) % 9 - 4) + 'deg');
+  b.style.setProperty('--r', '0deg');   // pixel art hangs straight (a tilt would blur its pixels); it only swings while moving
   if (priv){   // sealed: an envelope with who it's for, never the picture
-    b.innerHTML = ENV_SVG(false); b.appendChild(el('span', '', `${l.to}★`));
+    setEnv(b, false, `${l.to}★`);
     b.setAttribute('aria-label', `Sealed postcard from ${l.from} for ${l.to}, ${time(l.at)}`);
   } else {
-    b.appendChild(thumbOf(l));
+    b.appendChild(pixThumb(l));
     b.setAttribute('aria-label', `Postcard from ${l.from}, ${time(l.at)}. Play the front again`);
   }
   b.onclick = () => openPinned(l, b);
@@ -1311,8 +1344,7 @@ async function riseOnto(from, to, start){
     bx.drawImage(ENV[0], Math.round(px + 5), Math.round(py + 13)); bx.drawImage(flap(now()), Math.round(px), Math.round(py)); });
   await room;
   const b = el('div', 'cork-card sealed new drop'); placeOnWire(b, 0); b.style.zIndex = 21;
-  b.style.setProperty('--r', '-5deg'); b.innerHTML = ENV_SVG(false);
-  b.appendChild(el('span', '', to && to !== '*' ? `${to}★` : `from ${from}★`));
+  b.style.setProperty('--r', '0deg'); setEnv(b, false, to && to !== '*' ? `${to}★` : `from ${from}★`);
   $('cork').appendChild(b); sfx.clip();
   // a little hop over to its spot on the wire
   const [px1, py1] = perchPos();
