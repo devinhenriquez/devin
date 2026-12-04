@@ -1284,6 +1284,93 @@ void titleTick() {
   if (titleWordsOn(a) != titleWordsOn(b)) titleCompose(TITLE_WORDS, b);
   tft.endWrite();
 }
+// ---------- the start-up flock (Dec 3): the opening of the title film, drawn on the board ----------
+// A flock of tiny envelopes rises from the bottom into a heart shape, then they fly one after another (left to right)
+// into the letters of the logo, so BLUEBIRD POST is spelled in envelopes; a white flash and the real logo is there:
+// the title screen carries on from that exact frame. Each frame rebuilds only the box around the flock (plus the
+// clouds that moved) in strips of tcan, so nothing flickers. A tap skips it.
+const int FL_MAX = 340; int FL_N = 0;   // as many envelopes as the letters need (one per 3 x 3 logo pixels), at most FL_MAX
+struct FlEnv { int16_t tx, ty; float hx, hy, ph, delay; };
+FlEnv flEnv[FL_MAX]; int16_t flX[FL_MAX], flY[FL_MAX];
+const float FL_RISE = 1.2f, FL_GO = .7f, FL_HOLD = .35f, FL_FLASH = .13f;
+float flRnd(uint32_t& s) { s = s * 1664525u + 1013904223u; return (s >> 8) / 16777216.0f; }
+void flockSetup() {
+  std::vector<std::pair<int16_t, int16_t>> spots;   // logo pixels on a loose grid: where the envelopes land
+  for (int row = 1; row < LOGO_H; row += 3) for (int k = LOGO_ROW[row]; k < LOGO_ROW[row + 1]; k++)
+    for (int x = LOGO_RUN[k][0]; x < LOGO_RUN[k][0] + LOGO_RUN[k][1]; x++) if ((x + (row / 3) % 2) % 3 == 0 && LOGO_RGB[LOGO_RUN[k][2]][2] > 200) spots.push_back({(int16_t)x, (int16_t)row});   // the letters' light faces, not the dark outline
+  FL_N = std::min((int)spots.size(), FL_MAX);
+  uint32_t seed = 7;
+  for (int i = 0; i < FL_N; i++) {
+    FlEnv& e = flEnv[i];
+    auto sp = spots.empty() ? std::make_pair((int16_t)(LOGO_W / 2), (int16_t)(LOGO_H / 2)) : spots[(size_t)i * spots.size() / FL_N];
+    e.tx = TL_X + sp.first * 2 - 2; e.ty = TL_Y + sp.second * 2 - 1;
+    const float a = flRnd(seed) * 2 * PI, r = sqrtf(flRnd(seed));   // a spot inside a heart
+    const float sa = sinf(a);
+    e.hx = 16 * sa * sa * sa * r * 5.2f; e.hy = -(13 * cosf(a) - 5 * cosf(2 * a) - 2 * cosf(3 * a) - cosf(4 * a)) * r * 5.2f;
+    e.ph = flRnd(seed) * 2 * PI;
+    e.delay = (float)(e.tx - TL_X) / (LOGO_W * 2) * .3f + flRnd(seed) * .15f;   // they peel off left to right
+  }
+}
+void flockAt(int i, float t, float& x, float& y) {   // where envelope i is at time t
+  const FlEnv& e = flEnv[i];
+  auto inFlock = [&](float u, float& fx, float& fy) {
+    float k = std::min(1.0f, u / FL_RISE), ek = 1 - (1 - k) * (1 - k) * (1 - k), s = .35f + .65f * ek;
+    fx = 240 + e.hx * s + 2.5f * sinf(u * 9 + e.ph); fy = 380 - 240 * ek + e.hy * s + 2 * cosf(u * 7 + e.ph);
+  };
+  const float t0 = FL_RISE + e.delay;
+  if (t < t0) { inFlock(t, x, y); return; }
+  float sx, sy; inFlock(t0, sx, sy);
+  float k = std::min(1.0f, (t - t0) / FL_GO), ek = k < .5f ? 2 * k * k : 1 - (-2 * k + 2) * (-2 * k + 2) / 2;
+  x = sx + (e.tx - sx) * ek; y = sy + (e.ty - sy) * ek - sinf(PI * k) * 24;
+}
+void flockPaint(lgfx::LovyanGFX& g, const Rc& st, uint32_t ms, bool flash) {
+  paintMenuSkyOn(g, st, ms, st.x, st.y);
+  if (flash) {   // the logo as one white shape, for a moment
+    for (int row = 0; row < LOGO_H; row++) { int yy = TL_Y + row * 2; if (yy + 2 <= st.y || yy >= st.y + st.h) continue;
+      for (int k = LOGO_ROW[row]; k < LOGO_ROW[row + 1]; k++) g.fillRect(TL_X + LOGO_RUN[k][0] * 2 - st.x, yy - st.y, LOGO_RUN[k][1] * 2, 2, PAPER); }
+    return;
+  }
+  for (int i = 0; i < FL_N; i++) { const int x = flX[i] - st.x, y = flY[i] - st.y;
+    if (x + 5 <= 0 || x >= st.w || y + 4 <= 0 || y >= st.h) continue;
+    g.fillRect(x + 1, y + 1, 4, 3, INK); g.fillRect(x, y, 4, 3, PAPER); g.fillRect(x + 1, y + 1, 2, 1, LINEC); }   // a tiny envelope: paper, a flap, an ink shadow
+}
+void flockCompose(Rc r, uint32_t ms, bool flash) {
+  r.w = std::min(480, r.x + r.w) - std::max(0, r.x); r.h = std::min(320, r.y + r.h) - std::max(0, r.y); r.x = std::max(0, r.x); r.y = std::max(0, r.y);
+  if (r.w <= 0 || r.h <= 0) return;
+  for (int sy = r.y; sy < r.y + r.h; sy += STRIP_H) {
+    const Rc st{r.x, sy, r.w, std::min(STRIP_H, r.y + r.h - sy)};
+    if (!stripReady()) { tft.setClipRect(st.x, st.y, st.w, st.h); flockPaint(tft, Rc{0, 0, 480, 320}, ms, flash); tft.clearClipRect(); continue; }
+    tcan.setClipRect(0, 0, st.w, st.h); flockPaint(tcan, st, ms, flash); tcan.clearClipRect();
+    tft.setClipRect(st.x, st.y, st.w, st.h); tcan.pushSprite(st.x, st.y); tft.waitDMA(); tft.clearClipRect();
+  }
+}
+void bootFlock() {
+  flockSetup();
+  const uint32_t start = millis(); uint32_t last = start, next = start;
+  Rc prev{0, 0, 0, 0};
+  tft.startWrite(); flockCompose(Rc{0, 0, 480, 320}, start, false); tft.endWrite();
+  float lastT = 0; for (int i = 0; i < FL_N; i++) lastT = std::max(lastT, FL_RISE + flEnv[i].delay + FL_GO);
+  const float tFlash = lastT + FL_HOLD, tEnd = tFlash + FL_FLASH;
+  bool flashed = false;
+  for (;;) {
+    if (touched()) break;   // a tap skips it
+    const uint32_t now = millis(); const float t = (now - start) / 1000.0f;
+    if (t >= tEnd) break;
+    tft.startWrite();
+    for (auto& c : MENU_CLOUDS) { Rc p = menuCloudRect(c, menuCloudX(c, last)), q = menuCloudRect(c, menuCloudX(c, now)); if (p.x != q.x) flockCompose(unite(p, q), now, false); }
+    if (t >= tFlash) { if (!flashed) { flashed = true; flockCompose(unite(prev, titleLogoRect()), now, true); } }
+    else {
+      int x0 = 9999, y0 = 9999, x1 = -9999, y1 = -9999;
+      for (int i = 0; i < FL_N; i++) { float x, y; flockAt(i, t, x, y); flX[i] = (int16_t)lroundf(x); flY[i] = (int16_t)lroundf(y);
+        x0 = std::min(x0, (int)flX[i]); y0 = std::min(y0, (int)flY[i]); x1 = std::max(x1, flX[i] + 5); y1 = std::max(y1, flY[i] + 4); }
+      Rc now_{x0, y0, x1 - x0, y1 - y0};
+      flockCompose(prev.w > 0 ? unite(prev, now_) : now_, now, false); prev = now_;
+    }
+    tft.endWrite();
+    last = now; next += 33; while ((int32_t)(millis() - next) < 0) delay(1);
+  }
+  while (touched()) delay(10);
+}
 void homeItemOn(lgfx::LovyanGFX& g, const std::string& label, uint8_t style, bool isNew, int x, int y, int w, int h) {
   g.fillRect(x + 4, y + 4, w, h, INK); g.fillRect(x, y, w, h, style ? BEAK : PAPER);
   for (int i = 0; i < 3; i++) g.drawRect(x + i, y + i, w - 2 * i, h - 2 * i, INK);
@@ -1994,6 +2081,7 @@ void setup() {
   if (held) offerErase();
   radioBegin();
   pts.reserve(MAX_PTS);
+  bootFlock();   // the title film's opening: the flock of envelopes spells the logo
   showTitle();   // the title screen (logo, drifting clouds and envelopes) until a tap; bootAnimation is no longer used
   Serial.println("LOG Bluebird device ready");
 }
