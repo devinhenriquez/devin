@@ -176,7 +176,7 @@ header .sub{font-size:14px;color:var(--deep);opacity:.75;flex:1;min-width:12rem}
 .rpaper canvas{position:absolute;inset:0;width:100%;height:100%}
 .rpaper #rfold{inset:auto;left:0;top:0;width:calc(100% * 392 / 376);height:calc(100% * 278 / 262);image-rendering:pixelated;pointer-events:none;z-index:5;transform-origin:50% 47%}
 .rpaper .nametab{font-size:clamp(9px,1.9cqw,18px)}
-#birds,#sendfx,#little{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;image-rendering:pixelated}
+#birds,#sendfx{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;image-rendering:pixelated}
 .wait{position:absolute;left:0;right:0;bottom:8%;text-align:center;color:var(--paper);font-size:clamp(13px,2.4cqw,20px);text-shadow:2px 2px 0 var(--deep)}
 .mac-foot{display:flex;flex-wrap:wrap;gap:10px;align-items:center;padding:12px}
 .btn{font-size:13px;color:var(--paper);background:var(--sky);border:2px solid var(--deep);padding:8px 14px;box-shadow:3px 3px 0 var(--deep)}
@@ -476,7 +476,6 @@ body.present .envunder{width:16%;left:9%;top:58%}
       </div><canvas id="rfold" width="392" height="278" aria-hidden="true"></canvas></div>
       <div class="wall" id="wall" aria-label="Mailboxes"></div>
       <div class="cork" id="cork" aria-label="The wire: postcards hung up, the newest first"><div class="pole"><i></i></div><div class="pole r"><i></i></div><p class="cork-empty" id="corkEmpty">POSTCARDS HANG HERE</p></div>
-      <canvas id="little"></canvas>
       <canvas id="birds"></canvas>
       <canvas id="sendfx"></canvas>
       <div class="wallview" id="wallView" hidden role="dialog" aria-label="The wall: every postcard sent to everyone">
@@ -944,7 +943,6 @@ function sizeScene(){
   const r = scene.getBoundingClientRect(); SW = Math.max(160, Math.round(r.width / 4)); SH = Math.max(100, Math.round(r.height / 4));
   sky.width = Math.max(160, Math.round(r.width / 4)); sky.height = Math.max(100, Math.round(r.height / 4));
   birds.width = SW; birds.height = SH; bx.imageSmoothingEnabled = false;
-  const lt = $('little'); if (lt){ lt.width = SW; lt.height = SH; }
   const sf = $('sendfx'); if (sf){ sf.width = SW; sf.height = SH; }
 }
 const skyClouds = Array.from({length: 7}, (_, i) => ({x: Math.random(), y: .08 + Math.random() * .7, s: .6 + Math.random() * .9, v: .004 + Math.random() * .008}));
@@ -2505,9 +2503,7 @@ loadShelf(); renderShelf(); loadNames(); for (const l of shelf){ addName(l.from)
 if (!introOn) boot(); else $('boot').hidden = true;   // the intro film replaces the start-up animation when it plays
 applyMode();
 
-/* little birds (Dec 3): a few far-off birds crossing the sky behind the clouds (tiny flapping Vs, like the film's),
-   and two small bluebirds sitting on the wire left of the big one plus one on top of the right pole. They bob, look
-   round, now and then hop with a flap, and all flutter up when the big bird takes off. */
+/* little birds (Dec 3): the film's far-off birds keep crossing the sky in the background (none on the wire). */
 // [x %, y %, speed (% of the width a second), size (1 = the film's size), opacity]
 const FAR = [[8, 12, 1.1, 1, .8], [14, 17, 1.05, .8, .75], [19, 10, 1.15, .9, .78], [58, 26, .7, .7, .5], [64, 22, .75, .6, .45], [83, 8, .9, .8, .7]];
 const farEls = FAR.map(() => { const im = document.createElement('img'); im.alt = ''; im.dataset.f = ''; $('farbirds').appendChild(im); return im; });
@@ -2524,44 +2520,12 @@ function farBirds(dt){   // the same three poses as the film's far-off birds (BI
     im.style.width = w + '%'; im.style.left = (Math.round(x * 10) / 10) + '%'; im.style.top = (y - (BIRD_POSE_H[pose] - 16) / 46 * w * .9) + '%';
   });
 }
-// perched: the film's little birds sitting down (the same ink silhouette), and a flap for hops
-const LITTLE_ROWS = [
-  ['........oo..', '.......oooo.', '.......ooooo', '..oooooooo..', '.ooooooooo..', 'oooooooooo..', '...ooooooo..', '.....oooo...', '.....o..o...'],
-  ['.o......oo..', '.oo....oooo.', '..oo...ooooo', '...ooooooo..', '...ooooooo..', '..oooooooo..', '...oooooo...', '.....oooo...', '.....o..o...']];
-const LCOL = {o: C.ink};
-const LITTLE = LITTLE_ROWS.map(rows => sprite(12, rows.length, set => rows.forEach((r, y) => [...r].forEach((c, x) => { if (LCOL[c]) set(x, y, LCOL[c]); })), null));
-const lx = $('little').getContext('2d');
-let littleWasFly = false, littleStartle = 0;
-function littleSpots(){   // [x, y of the feet, faces left]
-  const sr = scene.getBoundingClientRect(), k = SW / sr.width, arm = $('cork').querySelector('.pole.r i');
-  const spots = [[...wirePt(7.5), false], [...wirePt(10.8), false]];
-  if (arm){ const a = arm.getBoundingClientRect(); spots.push([Math.round((a.left - sr.left + a.width * .3) * k), Math.round((a.top - sr.top) * k) + 1, true]); }
-  return spots;
-}
-function drawLittle(){
-  lx.clearRect(0, 0, SW, SH); lx.imageSmoothingEnabled = false;
-  if (!$('title').classList.contains('gone')) return;
-  const t = now(), fly = birdState === 'fly';
-  if (fly && !littleWasFly) littleStartle = t; littleWasFly = fly;
-  littleSpots().forEach(([fx, fy, left], i) => {
-    const cyc = reduce ? 0 : (t / 1000 + i * 2.3) % (5 + i), startled = !reduce && t - littleStartle < 520;
-    let up = 0, flap = false, face = left;
-    if (startled){ const k = (t - littleStartle) / 520; up = Math.round(Math.sin(k * Math.PI) * 5); flap = Math.floor((t - littleStartle) / 90) % 2 === 0; }
-    else if (cyc > 3.6 && cyc < 3.9){ up = Math.round(Math.sin((cyc - 3.6) / .3 * Math.PI) * 3); flap = true; }   // a little hop
-    else if (cyc > 1.2 && cyc < 2.6) face = !left;   // looks the other way for a moment
-    else if (cyc > .3 && cyc < .45) up = 1;   // a bob
-    const img = LITTLE[flap ? 1 : 0], x = fx - 6, y = fy - img.height + 1 - up;
-    if (!face) lx.drawImage(img, x, y);
-    else { lx.save(); lx.translate(x + img.width, y); lx.scale(-1, 1); lx.drawImage(img, 0, 0); lx.restore(); }
-  });
-}
-
 /* ================= main loop ================= */
 let last = now();
 (function loop(){
   const t = now(), dt = Math.min(.05, (t - last) / 1000); last = t;
   if (!$('title').classList.contains('gone') || now() / 1000 - titleFx.fly < .9){ if ($('title').classList.contains('sky')) skyTick(dt); else drawTitle(dt); }
-  drawSky(dt); drawLittle(); drawIdleBird();
+  drawSky(dt); drawIdleBird();
   requestAnimationFrame(loop);
 })();
 </script>
