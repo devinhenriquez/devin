@@ -1428,6 +1428,12 @@ void paintSky(lgfx::LovyanGFX& g, int ox, int oy, int w, int h, float t) {
 void skyCompose(Rc r, float t) {
   int x0 = std::max(0, r.x), y0 = std::max(0, r.y), x1 = std::min(480, r.x + r.w), y1 = std::min(320, r.y + r.h);
   if (x1 <= x0 || y1 <= y0) return;
+  if (stripReady()) {   // built off screen in the strip buffer, a band at a time, so the bird and the clouds never flash over the words and buttons
+    for (int ty = y0; ty < y1; ty += STRIP_H) { const int h = std::min(STRIP_H, y1 - ty);
+      tcan.setClipRect(0, 0, x1 - x0, h); paintSky(tcan, x0, ty, x1 - x0, h, t); tcan.clearClipRect();
+      tft.setClipRect(x0, ty, x1 - x0, h); tcan.pushSprite(x0, ty); tft.waitDMA(); tft.clearClipRect(); }
+    return;
+  }
   if (!canvasOk) { tft.setClipRect(x0, y0, x1 - x0, y1 - y0); paintSky(tft, 0, 0, 480, 320, t); tft.clearClipRect(); return; }
   const int CW = canvas.width(), CH = canvas.height();
   for (int ty = y0; ty < y1; ty += CH) for (int tx = x0; tx < x1; tx += CW) {
@@ -1445,7 +1451,7 @@ void makeSky() {
   birdSprOk = true;
   for (int i = 0; i < 4; i++) { birdSpr[i].setColorDepth(16); if (!birdSpr[i].createSprite(48, 42)) birdSprOk = false; }
   if (!birdSprOk) for (int i = 0; i < 4; i++) birdSpr[i].deleteSprite();   // short of memory: the bird is drawn pixel by pixel instead (never into a missing sprite)
-  canvas.setColorDepth(16); canvasOk = SKY_CANVAS && canvas.createSprite(160, 112) != nullptr;   // about 35 KB, made last (the strip and the birds matter more); without it the sky still shows, just with less motion
+  canvasOk = false;   // the old 160 x 112 sky canvas (35 KB) is no longer made: the sky uses the strip buffer, which leaves that memory for letters
   Serial.printf("LOG home sky: canvas %s, bird sprites %s, strip %s, heap free %u, largest block %u\n", canvasOk ? "ok" : "no", birdSprOk ? "ok" : "no", tcanOk ? "ok" : "no", (unsigned)ESP.getFreeHeap(), (unsigned)ESP.getMaxAllocHeap());
   for (int i = 0; i < 4 && birdSprOk; i++) {
     birdSpr[i].fillScreen(CLEAR_PX);
