@@ -120,6 +120,7 @@ enum : uint8_t { PK_TEXT, PK_FRAME, PK_BTN, PK_ENV, PK_HOME, PK_LOGO, PK_TENV, P
 struct Piece { uint8_t kind; Box b; std::string s; uint16_t col, col2; const lgfx::IFont* font; uint8_t datum; int maxW, ax, ay, sh; bool primary, recent, isNew, head; uint8_t style; };
 struct Anim { Piece p; Box from, to; float t0, dur, tShow, tHide; uint8_t ease; bool press; };   // one piece's move
 bool dry = false; bool recMute = false; std::vector<Piece> rec;
+const int STRIP_W = 480, STRIP_H = 32; bool tcanOk = false;   // the strip buffer: one fixed size, made once and kept (sizes that change every frame would chop the memory up until a big letter no longer fits)
 Box tapBox{0, 0, 0, 0}; bool tapValid = false;   // the button just tapped (it can become the next screen's heading)
 struct SkyCloud { float x0; int y; float s; float v; int drawnX; };
 SkyCloud skyClouds[4] = {{0, 100, 1.6f, 9, -999}, {200, 210, 2.2f, 14, -999}, {380, 280, 1.4f, 11, -999}, {90, 150, 1.2f, 7, -999}};
@@ -1244,9 +1245,10 @@ void titleCompose(const Rc& r0, uint32_t ms) {
   if (r.w <= 0 || r.h <= 0) return;
   if (!logoColOk) { for (int i = 0; i < LOGO_NCOL; i++) logoCol[i] = tft.color565(LOGO_RGB[i][0], LOGO_RGB[i][1], LOGO_RGB[i][2]); logoColOk = true; }
   const float t = titleT(ms); const int bob = titleBob(t); const bool words = titleWordsOn(ms);
-  for (int sy = r.y; sy < r.y + r.h; sy += 24) {
-    const Rc st{r.x, sy, r.w, std::min(24, r.y + r.h - sy)};
-    canvas.setColorDepth(16); if (!canvas.createSprite(st.w, st.h)) { paintMenuSky(st, ms); continue; }
+  for (int sy = r.y; sy < r.y + r.h; sy += STRIP_H) {
+    const Rc st{r.x, sy, r.w, std::min(STRIP_H, r.y + r.h - sy)};
+    if (!stripReady()) { paintMenuSky(st, ms); continue; }
+    lgfx::LGFX_Sprite& canvas = tcan; canvas.setClipRect(0, 0, st.w, st.h);
     paintMenuSkyOn(canvas, st, ms, st.x, st.y);
     for (int i = 0; i < 7; i++) { int k; Rc e = titleEnvRect(i, t, &k);
       if (e.x >= st.x + st.w || e.x + e.w <= st.x || e.y >= st.y + st.h || e.y + e.h <= st.y) continue;
@@ -1259,7 +1261,7 @@ void titleCompose(const Rc& r0, uint32_t ms) {
     if (words && sy < TITLE_WORDS.y + TITLE_WORDS.h && sy + st.h > TITLE_WORDS.y) {
       textOn(canvas, "TAP TO START", 243 - st.x, 262 - st.y, DEEP, &fonts::Font2, textdatum_t::top_center);
       textOn(canvas, "TAP TO START", 240 - st.x, 259 - st.y, PAPER, &fonts::Font2, textdatum_t::top_center); }
-    canvas.pushSprite(st.x, st.y); tft.waitDMA(); canvas.deleteSprite();   // wait: the screen copies the sprite in the background
+    canvas.clearClipRect(); tft.setClipRect(st.x, st.y, st.w, st.h); canvas.pushSprite(st.x, st.y); tft.waitDMA(); tft.clearClipRect();   // only the strip's part goes to the screen
   }
 }
 void showTitle() {
@@ -1351,7 +1353,10 @@ void makeSky() {
     birdSpr[i].setPivot(24, 21);
   }
 }
+bool stripReady() { if (!tcanOk) { tcan.setColorDepth(16); tcanOk = tcan.createSprite(STRIP_W, STRIP_H) != nullptr; } return tcanOk; }
+void stripFree() { if (tcanOk) { tcan.deleteSprite(); tcanOk = false; } }
 void skyFree() {   // the sky's off-screen pictures are only needed on the home screen: give the memory back
+  stripFree();   // and the strip buffer (writing and reading need the memory; it comes back on the next move)
   if (!skyMade) return;
   canvas.deleteSprite(); for (int i = 0; i < 4; i++) birdSpr[i].deleteSprite();
   skyMade = false; canvasOk = false;
@@ -1692,7 +1697,11 @@ void showRead(int num) {
   bool wasRead = false;
   for (auto& m : mail) if (m.num == num) wasRead = m.read;
   File f = LittleFS.open(mailPath(num, wasRead).c_str(), "r"); if (!f) { showHome(); return; }
-  std::string j(f.size(), '\0'); f.read((uint8_t*)&j[0], j.size()); f.close();
+  const size_t n = f.size();
+  Serial.printf("LOG read: %u bytes, heap free %u, largest block %u\n", (unsigned)n, (unsigned)ESP.getFreeHeap(), (unsigned)ESP.getMaxAllocHeap());
+  if (n + 8192 > ESP.getMaxAllocHeap()) {   // not enough room in one piece: say so instead of crashing
+    f.close(); toast("THIS POSTCARD WON'T FIT IN MEMORY"); delay(1500); showHome(); return; }
+  std::string j(n, '\0'); f.read((uint8_t*)&j[0], j.size()); f.close();
   if (!parseLetter(j, reading)) { showHome(); return; }
   screen = READ; btns.clear();
   snprintf(readTab, sizeof readTab, "From %s", reading.from.c_str()); addrTo = reading.to;
@@ -1811,19 +1820,19 @@ void drawPieceOn(lgfx::LovyanGFX& g, const Piece& p, const Box& b, int ox, int o
 void trCompose(const Rc& r0, const std::vector<Anim>& A, float t) {
   Rc r{std::max(0, r0.x), std::max(0, r0.y), 0, 0}; r.w = std::min(480, r0.x + r0.w) - r.x; r.h = std::min(320, r0.y + r0.h) - r.y;
   if (r.w <= 0 || r.h <= 0) return;
-  for (int sy = r.y; sy < r.y + r.h; sy += 24) {
-    const Rc st{r.x, sy, r.w, std::min(24, r.y + r.h - sy)};
-    tcan.setColorDepth(16);
-    if (!tcan.createSprite(st.w, st.h)) {   // no memory for the strip: draw straight onto the screen
+  for (int sy = r.y; sy < r.y + r.h; sy += STRIP_H) {
+    const Rc st{r.x, sy, r.w, std::min(STRIP_H, r.y + r.h - sy)};
+    if (!stripReady()) {   // no memory for the strip: draw straight onto the screen
       if (trBg == 1) { tft.setClipRect(st.x, st.y, st.w, st.h); paintSky(tft, 0, 0, 480, 320, trHomeT); tft.clearClipRect(); } else paintMenuSky(st, trMs);
       continue;
     }
-    if (trBg == 1) { tcan.setClipRect(0, 0, st.w, st.h); paintSky(tcan, st.x, st.y, st.w, st.h, trHomeT); tcan.clearClipRect(); }
+    tcan.setClipRect(0, 0, st.w, st.h);
+    if (trBg == 1) paintSky(tcan, st.x, st.y, st.w, st.h, trHomeT);
     else paintMenuSkyOn(tcan, st, trMs, st.x, st.y);
     for (auto& a : A) { Box b; if (!animBox(a, t, b)) continue;
       if (b.x >= st.x + st.w || b.x + b.w <= st.x || b.y >= st.y + st.h || b.y + b.h <= st.y) continue;
       drawPieceOn(tcan, a.p, b, st.x, st.y); }
-    tcan.pushSprite(st.x, st.y); tft.waitDMA(); tcan.deleteSprite();
+    tcan.clearClipRect(); tft.setClipRect(st.x, st.y, st.w, st.h); tcan.pushSprite(st.x, st.y); tft.waitDMA(); tft.clearClipRect();
   }
 }
 // plays the move: olds leave (hero = the tapped one, -1 for none, becomes the new heading's bar), news arrive

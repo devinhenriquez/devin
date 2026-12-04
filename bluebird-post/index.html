@@ -235,7 +235,7 @@ body:not(.backup) #writeBack{display:none}
 .cork-card.sealed span{position:absolute;left:0;right:0;bottom:9%;text-align:center;font:700 clamp(9px,1.35cqw,16px) var(--display);color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:0 6%}
 .scene.has-board .rpaper{top:35%;width:46%;z-index:3}
 .scene.has-board .envunder{top:30%;width:22%;z-index:3}
-.scene.has-board .wait{bottom:37%}
+.scene.has-board .wait{bottom:auto;top:24%}   /* above the wire, where it can be read */
 body.present .scene.has-board .rpaper{width:min(46%,calc(46vh * 376 / 262))}
 @media (prefers-reduced-motion:reduce){.cork-card.drop,.cork-card.shake,.cork-card.slide{animation:none}.cork-card{transition:none}}
 .shelf h2{font-family:var(--display);font-size:12px;letter-spacing:.14em;color:var(--sky);margin:0 0 8px;font-weight:700}
@@ -1998,8 +1998,8 @@ const present = () => document.body.classList.contains('present');
 const STEPS = () => [
   {title: 'Make', text: document.body.classList.contains('backup') && !present() ? 'On the device on the left, tap your name and who it\'s for. Write your message on the back, then FLIP and draw the front. Your mouse or finger is the stylus.'
                                   : 'Pick up the pen device, tap your name and who it\'s for. Write your message on the back, then FLIP and draw the front.'},
-  {title: 'Send', text: 'Press SEND and a bluebird flies off with it, to EVERYONE or to one person.'},
-  {title: 'Watch', text: 'The picture side of each postcard draws itself here, then gets pinned to the cork board. The message stays on the pen device. Postcards to one person are pinned up sealed, for them to read on the device.'}
+  {title: 'Send', text: 'Press SEND, fold it into an envelope and push it up. The bluebird catches it, for EVERYONE or for one person.'},
+  {title: 'Watch', text: 'The picture side of each postcard draws itself here, then the bird hangs it on the wire. The message stays on the pen device. Postcards to one person hang sealed in an envelope. Click a card to see it again.'}
 ];
 let tutStep = 0, tutDone = null, tutTimer = null, tutOn = false;
 const tx = $('tutArt').getContext('2d'); tx.imageSmoothingEnabled = false;
@@ -2015,11 +2015,22 @@ function drawTutArt(){
   } else if (tutStep === 1){   // the envelope carried off by the bird
     const k = (t / 2200) % 1, x = Math.round(16 + k * 70), y = Math.round(30 - k * 18);
     tx.drawImage(ENV[0], x + 4, y + 12); tx.drawImage(flap(t), x, y);
-  } else {   // a letter on the Mac with ink lifting off as birds
-    tx.fillStyle = C.paper; tx.fillRect(28, 8, 64, 48); tx.fillStyle = C.deep; tx.fillRect(28, 8, 64, 1); tx.fillRect(28, 55, 64, 1); tx.fillRect(28, 8, 1, 48); tx.fillRect(91, 8, 1, 48);
-    tx.fillStyle = C.line; for (let y = 20; y < 52; y += 7) tx.fillRect(31, y, 58, 1);
-    tx.fillStyle = C.ink; for (let i = 0; i < 18; i++) tx.fillRect(36 + i * 2, 28 + Math.round(Math.sin(i * .8) * 3), 2, 2);
-    const k = (t / 2000) % 1; for (let i = 0; i < 4; i++){ const kk = (k + i * .25) % 1; tx.drawImage(MINI[Math.floor(t / 120 + i) % 2], Math.round(44 + i * 9 + kk * 30), Math.round(26 - kk * 26)); }
+  } else {   // the wire: two postcards and a sealed envelope hanging, the newest swinging in, the bird on the wire
+    tx.fillStyle = C.sky; tx.fillRect(0, 0, 120, 60);
+    const wy = x => 12 + Math.round(5 * Math.sin(Math.PI * (x - 4) / 112));   // the wire's sag
+    tx.fillStyle = C.deep; tx.fillRect(3, 9, 2, 51); tx.fillRect(115, 9, 2, 51); tx.fillRect(1, 11, 6, 2); tx.fillRect(113, 11, 6, 2);
+    tx.fillStyle = C.ink; for (let x = 5; x < 115; x++) tx.fillRect(x, wy(x), 1, 1);
+    const k = (t / 2600) % 1, swing = k < .5 ? Math.round(Math.sin(k * 2 * Math.PI * 3) * 3 * (1 - k * 2)) : 0;
+    const card = (x, dy, kind) => {   // kind 0 a postcard with a little picture, 1 a sealed envelope
+      const y = wy(x + 8) + 3 + dy;
+      tx.fillStyle = C.ink; tx.fillRect(x + 1, y + 1, 18, 14); tx.fillStyle = C.paper; tx.fillRect(x, y, 18, 14);
+      tx.fillStyle = C.ink; tx.fillRect(x, y, 18, 1); tx.fillRect(x, y + 13, 18, 1); tx.fillRect(x, y, 1, 14); tx.fillRect(x + 17, y, 1, 14);
+      if (kind){ tx.fillStyle = C.line; for (let i = 0; i < 8; i++){ tx.fillRect(x + 1 + i, y + 1 + Math.round(i * .5), 1, 1); tx.fillRect(x + 16 - i, y + 1 + Math.round(i * .5), 1, 1); } tx.fillStyle = C.beak; tx.fillRect(x + 13, y + 3, 3, 4); }
+      else { tx.fillStyle = C.sky; tx.fillRect(x + 2, y + 2, 14, 6); tx.fillStyle = '#3DAA5C'; tx.fillRect(x + 2, y + 8, 14, 4); tx.fillStyle = C.beak; tx.fillRect(x + 11, y + 3, 3, 3); }
+      tx.fillStyle = C.beak; tx.fillRect(x + 7, y - 3, 3, 4);   // the clip
+    };
+    card(18 + swing, 0, 0); card(44, 0, 0); card(70, 0, 1);
+    tx.drawImage(MINI[Math.floor(t / 400) % 2], 94, wy(98) - 9);   // the bird, on the wire
   }
   if (tutOn) requestAnimationFrame(drawTutArt);
 }
