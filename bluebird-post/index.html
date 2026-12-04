@@ -1639,19 +1639,32 @@ addEventListener('resize', sizeSkyStage); sizeSkyStage();
 /* ================= the intro film: plays first, SKIP on the side, then the sky title ================= */
 const intro = $('intro'), introVid = $('introVid');
 let introOn = false;
-function endIntro(){
+const INTRO_LAST = 343 / 29.97;   // the film's last frame (frame 343 of Comp_1_7); a new film needs this updated, or it hands over on 'ended'
+function endIntro(cut){
   if (!introOn) return; introOn = false;
   introVid.pause();
   SKY.forEach(c => { c.x = c.x0; c.el.style.left = c.x / 19.2 + '%'; });   // back to where the film ends, so the live sky picks up from its last frame
-  skyK = SKY_K0; skyHold = .5; skyPose();
   $('title').classList.add('fresh');
-  intro.classList.add('done'); setTimeout(() => { intro.hidden = true; }, 500);
+  if (cut === true){   // the film reached its last frame: swap to the live sky on the next frame, already moving (it matches the film, so a cut is invisible)
+    skyK = SKY_K0 + 1 / 29.97; skyHold = 0; skyStep = -1; skyPose();
+    intro.style.transition = 'none'; intro.classList.add('done'); intro.hidden = true;
+  } else {             // skipped part way: fade the film out over the still sky
+    skyK = SKY_K0; skyHold = .5; skyStep = -1; skyPose();
+    intro.classList.add('done'); setTimeout(() => { intro.hidden = true; }, 500);
+  }
   $('startForm').querySelector('button').focus({preventScroll: true});
 }
 function startIntro(){
   if (location.hash === '#present' || location.hash === '#nointro' || reduce) return;
   intro.hidden = false; introOn = true;
-  introVid.addEventListener('ended', endIntro);
+  introVid.addEventListener('ended', () => endIntro(true));
+  // hand over the moment the last frame is on screen ('ended' can come a beat later, after the sound's last bit)
+  if (introVid.requestVideoFrameCallback){
+    const watch = (now, m) => { if (!introOn) return;
+      if (m.mediaTime >= INTRO_LAST - .01) requestAnimationFrame(() => endIntro(true));
+      else introVid.requestVideoFrameCallback(watch); };
+    introVid.requestVideoFrameCallback(watch);
+  }
   introVid.addEventListener('error', endIntro);
   const p = introVid.play();
   if (p && p.catch) p.catch(() => {   // the browser won't play sound before a click: play silently, and the sound comes in on the first click or key
