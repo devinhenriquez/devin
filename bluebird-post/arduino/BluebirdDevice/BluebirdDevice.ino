@@ -802,6 +802,7 @@ void liveStart() {
   liveSend(m);
 }
 void liveFlip() { if (screen != WRITE) return; char m[32]; snprintf(m, sizeof m, "{\"e\":\"flip\",\"s\":%d}", onBack ? 1 : 0); liveSend(m); }
+void liveFold(int k) { char m[32]; snprintf(m, sizeof m, "{\"e\":\"fold\",\"k\":%d}", k); liveSend(m); }   // 0 flat, 1 bottom third up, 2 top third down, 3 envelope
 void liveEnd() { liveSend("{\"e\":\"end\"}"); }
 // x, y on the card; a tap is a fill or a stamp
 void livePen(int x, int y, bool tap) {
@@ -1525,9 +1526,11 @@ void enterFold() {
   crease(PY + FOLD_THIRD); crease(PY + 2 * FOLD_THIRD);
   foldStage = 0; foldDown = false; foldLift = 0; foldEnvY = FOLD_EY; foldArrow = -1; foldIdle = millis(); foldBirdY = -1000;
   foldButtons(); foldHint("DRAG UP TO FOLD");
+  liveFold(0);   // the Mac's card lies flat again too
 }
 void foldDraw(int stage) {
   const int t3 = FOLD_THIRD;
+  liveFold(stage);   // the Mac folds its card the same way
   if (stage == 1) {   // the bottom third folds up over the middle
     tft.fillRect(PX - 2, PY + 2 * t3, PW + 4, PH - 2 * t3 + 2, SCREEN);
     tft.fillRect(PX, PY + t3, PW, t3, PAPER); tft.drawRect(PX, PY + t3, PW, t3, DEEP); tft.drawRect(PX + 1, PY + t3 + 1, PW - 2, t3 - 2, DEEP);
@@ -1653,7 +1656,7 @@ void foldTick(bool t, int x, int y) {
     if (!foldLift) foldLift = millis();
     if (millis() - foldLift < 70) return;   // a short drop-out mid-drag isn't letting go
     foldDown = false; foldLift = 0; foldIdle = millis();
-    if (foldBtn == 1) { screen = WRITE; drawWriting(); return; }
+    if (foldBtn == 1) { liveFold(0); screen = WRITE; drawWriting(); return; }
     if (foldBtn == 2) { sendTo(foldTo()); return; }
     if (foldStage == 3) {
       if (foldPushY0 - foldLastY > 18) { foldLaunch(true); return; }   // a flick up: toss it, the bird catches it

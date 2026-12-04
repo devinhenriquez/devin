@@ -172,6 +172,7 @@ header .sub{font-size:14px;color:var(--deep);opacity:.75;flex:1;min-width:12rem}
 .postmark b{font-weight:700}
 .waves{position:absolute;right:30%;top:9%;width:16%;aspect-ratio:3/1;pointer-events:none;opacity:.8}
 .rpaper canvas{position:absolute;inset:0;width:100%;height:100%}
+.rpaper #rfold{inset:auto;left:0;top:0;width:calc(100% * 392 / 376);height:calc(100% * 278 / 262);image-rendering:pixelated;pointer-events:none;z-index:5;transform-origin:50% 47%}
 .rpaper .nametab{font-size:clamp(9px,1.9cqw,18px)}
 #birds,#sendfx{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;image-rendering:pixelated}
 .wait{position:absolute;left:0;right:0;bottom:8%;text-align:center;color:var(--paper);font-size:clamp(13px,2.4cqw,20px);text-shadow:2px 2px 0 var(--deep)}
@@ -470,7 +471,7 @@ body.present .envunder{width:16%;left:9%;top:58%}
         <div class="postmark" id="postmark"><b>BLUEBIRD</b><span id="pmDate">NOV 26</span><span id="pmTime">1:54 PM</span></div>
         <canvas class="stamp" id="stampC" width="22" height="26"></canvas>
        </div>
-      </div></div>
+      </div><canvas id="rfold" width="392" height="278" aria-hidden="true"></canvas></div>
       <div class="wall" id="wall" aria-label="Mailboxes"></div>
       <div class="cork" id="cork" aria-label="The wire: postcards hung up, the newest first"><div class="pole"><i></i></div><div class="pole r"><i></i></div><p class="cork-empty" id="corkEmpty">POSTCARDS HANG HERE</p></div>
       <canvas id="birds"></canvas>
@@ -2078,7 +2079,11 @@ function liveTabs(){
 function liveEvent(j){
   if (!j || typeof j !== 'object') return;
   if (j.e === 'end'){ liveStop(false); return; }
-  if (j.e === 'send'){ sendRise(j); return; }
+  if (j.e === 'send'){ if (fold.k > 0 || fold.run) foldShoot().then(() => sendRise(j)); else sendRise(j); return; }
+  if (j.e === 'fold'){
+    if (live.on && !busy){ clearTimeout(live.timer); live.timer = setTimeout(() => liveStop(false), 20000); foldTo(+j.k || 0); }
+    return;
+  }
   if (j.e !== 'end') wallInterrupt();   // someone is drawing: the wall steps aside
   if (busy || !$('reply').hidden){ if (live.on) liveStop(true); return; }   // a delivery, a replay or a reply has the screen
   clearTimeout(live.timer); live.timer = setTimeout(() => liveStop(false), 20000);   // the device went quiet: put the card away
@@ -2112,7 +2117,7 @@ function liveBegin(j, side){
   if (j.from) activeName = String(j.from);   // whoever is writing is on
   live.on = true; live.from = String(j.from || ''); live.to = String(j.to || '*'); live.side = side;
   live.pen = null; live.disp = null; live.bursts = []; live.ghost = null;
-  hideTutorial(); clearTimeout(idleTimer); $('wait').hidden = true;
+  hideTutorial(); clearTimeout(idleTimer); $('wait').hidden = true; fold.leaving = false; foldReset();
   rCard.clear(); rCardB.clear(); rcx.clearRect(0, 0, PW, PH); rcxB.clearRect(0, 0, PW, PH);
   for (const c of [rInk, rInkB]){ c.style.transition = 'none'; c.style.opacity = 1; void c.offsetWidth; c.style.transition = ''; }
   setFace(side, false); liveTabs(); postmark({at: new Date()}); flock.length = 0;
@@ -2156,6 +2161,7 @@ function liveFrame(){
 }
 // quick: something else is taking the screen right now, so just let go of it
 function liveStop(quick){
+  if (!fold.leaving) foldReset();
   if (!live.on) return;
   live.on = false; clearTimeout(live.timer); cancelAnimationFrame(live.raf);
   rcx.clearRect(0, 0, PW, PH); rcxB.clearRect(0, 0, PW, PH); scratchLevel(0);
@@ -2169,6 +2175,90 @@ function liveStop(quick){
     if (!live.on && !busy && (birdState === 'fly' || birdState === 'watch')) birdState = 'perch';
     armIdle();
   });
+}
+
+/* the fold, mirroring the board (LIVE {"e":"fold","k":0..3}, sent as the board's card folds): the bottom third
+   folds up, the top third folds down, then it's an envelope addressed TO <name> with a yellow stamp; on LIVE send it
+   shoots up off the top, and the bird brings it to the wire. Stepped pixel frames (70 ms) on a canvas over the live
+   card, in card pixels; the parts of the card that have folded away are clipped off its faces. The radio passes on
+   only the newest hint, so a jump (0 -> 3) plays every step in between. */
+const fold = {k: 0, want: 0, run: null, leaving: false};
+const rfold = $('rfold'), fg = rfold.getContext('2d'), FT = Math.round(PH / 3);
+function foldClip(top, bottom){   // fractions of the card hidden at the top and bottom (the hard shadow stays at the sides)
+  for (const f of $('flipper').querySelectorAll('.face')) f.style.clipPath = top || bottom ? `inset(${(top * 100).toFixed(2)}% -14px ${(bottom * 100).toFixed(2)}% -14px)` : '';
+}
+function foldReset(){
+  fold.k = 0; fold.want = 0; fg.clearRect(0, 0, rfold.width, rfold.height); rfold.style.transform = ''; rfold.style.opacity = ''; foldClip(0, 0);
+}
+function foldBox(x, y, w, h, fill){   // paper with a 3 px deep outline and a 6 px hard shadow, like the card
+  if (h < 1) return;
+  fg.fillStyle = C.deep; fg.fillRect(x + 6, y + 6, w, h);
+  fg.fillStyle = fill; fg.fillRect(x, y, w, h);
+  fg.fillStyle = C.deep; fg.fillRect(x, y, w, Math.min(3, h)); fg.fillRect(x, y + h - Math.min(3, h), w, Math.min(3, h)); fg.fillRect(x, y, 3, h); fg.fillRect(x + w - 3, y, 3, h);
+}
+function flapBack(y, h){   // the back of a folded third: the paper's other side, faint lines
+  if (h < 1) return;
+  foldBox(0, y, PW, h, C.paper); fg.fillStyle = C.line;
+  for (let yy = y + 16; yy < y + h - 8; yy += 18) fg.fillRect(14, yy, PW - 28, 2);
+}
+function flapFront(y, srcY, h){   // a third of the card as it is, squashed flat as it turns
+  if (h < 1) return;
+  const side = live.side ? 1 : 0;
+  fg.fillStyle = C.deep; fg.fillRect(6, y + 6, PW, h);
+  fg.drawImage($(side ? 'rLinesB' : 'rLines'), 0, srcY, PW, FT, 0, y, PW, h);
+  fg.drawImage($(side ? 'rInkB' : 'rInk'), 0, srcY, PW, FT, 0, y, PW, h);
+  fg.fillStyle = 'rgba(20,53,127,.12)'; fg.fillRect(0, y, PW, h);   // turning away from the light
+  fg.fillStyle = C.deep; fg.fillRect(0, y, 3, h); fg.fillRect(PW - 3, y, 3, h);
+}
+function foldEnvelope(tip){   // the envelope, the size of a third: V flap (tip 0..1), yellow stamp, TO <name>
+  const x = 0, y = FT, w = PW, h = FT;
+  foldBox(x, y, w, h, C.paper);
+  const d = Math.round(h * .55 * tip);
+  if (d > 0){   // the flap: a pale V with a solid stepped edge, 2 px rows
+    let prev = Math.round(w / 2 - 3);
+    for (let i = 0; i < d; i += 2){ const half = Math.round((w / 2 - 3) * (1 - (i + 2) / d));
+      fg.fillStyle = '#EEF5FF'; fg.fillRect(w / 2 - half, y + 3 + i, half * 2, 2);
+      fg.fillStyle = C.deep; fg.fillRect(w / 2 - prev - 1, y + 3 + i, prev - half + 3, 2); fg.fillRect(w / 2 + half - 2, y + 3 + i, prev - half + 3, 2);
+      prev = half; } }
+  fg.fillStyle = C.deep; fg.fillRect(w - 46, y + 10, 30, 36); fg.fillStyle = C.beak; fg.fillRect(w - 43, y + 13, 24, 30);
+  fg.fillStyle = C.paper; fg.fillRect(w - 36, y + 22, 10, 12);
+  const to = live.to && live.to !== '*' ? cleanName(live.to) : 'EVERYONE';
+  fg.font = '700 16px Silkscreen, monospace'; fg.textAlign = 'center'; fg.textBaseline = 'alphabetic';
+  let size = 16; while (size > 9 && fg.measureText(`TO ${to}`.toUpperCase()).width > w - 70){ size -= 1; fg.font = `700 ${size}px Silkscreen, monospace`; }
+  fg.fillStyle = C.ink; fg.fillText(`TO ${to}`.toUpperCase(), w / 2, y + h - 14);
+}
+function foldPaint(stage, k){   // one frame: stage 1..3 under way, k 0..1
+  fg.clearRect(0, 0, rfold.width, rfold.height);
+  const hh = Math.round(FT * Math.abs(Math.cos(Math.PI * k)));
+  if (stage === 1){ foldClip(0, (PH - 2 * FT) / PH); if (k < .5) flapFront(2 * FT, 2 * FT, hh); else flapBack(2 * FT - hh, hh); }
+  else if (stage === 2){ foldClip(FT / PH, (PH - 2 * FT) / PH); flapBack(FT, FT); if (k < .5) flapFront(FT - hh, 0, hh); else flapBack(FT, hh); }
+  else { foldClip(.5, .5); foldEnvelope(k); }
+}
+function foldTo(k){
+  fold.want = Math.max(0, Math.min(3, k | 0));
+  if (!fold.run) fold.run = foldRun().finally(() => { fold.run = null; });
+  return fold.run;
+}
+async function foldRun(){
+  while (fold.k !== fold.want){
+    if (fold.want < fold.k){ foldReset(); continue; }   // let go early on the board: it lies flat again
+    const s = fold.k + 1, n = s === 3 ? 5 : 7;
+    fold.k = s;
+    if (s < 3) tone(520 - s * 80, 300 - s * 40, .1, 'triangle', .05); else sfx.stamp();
+    for (let i = 1; i <= n; i++){ if (fold.want < s) break; foldPaint(s, i / n); if (!reduce) await sleep(70); }
+  }
+}
+async function foldShoot(){   // pushed up on the board: the envelope shoots up off the top, a little smaller each step
+  fold.leaving = true;
+  if (fold.want < 3) foldTo(3);
+  if (fold.run) await fold.run;
+  if (!reduce){
+    tone(300, 1300, .22, 'triangle', .05);
+    const r = rfold.getBoundingClientRect(), dist = r.top + r.height * .6 + 40;
+    for (let i = 1; i <= 7; i++){ const k = i / 7; rfold.style.transform = `translate(0, ${Math.round(-dist * k * k)}px) scale(${(1 - .4 * k).toFixed(3)})`; await sleep(70); }
+  }
+  rfold.style.opacity = '0';
+  setTimeout(() => { fold.leaving = false; if (!live.on) foldReset(); else rfold.style.opacity = ''; }, 700);   // after the card has closed
 }
 
 /* ================= keepsakes: a postcard to print, and the wall =================
