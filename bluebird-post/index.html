@@ -43,6 +43,7 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--beak);outline-o
 #title.sky #clouds{display:none}
 .skystage img{position:absolute;display:block;max-width:none;user-select:none;pointer-events:none}
 .sky-bg{inset:0;width:100%;height:100%}
+.sky-title,.sky-env{image-rendering:pixelated}
 #title.sky .title-card{position:absolute;transform:translate(-50%,-50%);max-width:none}
 #title.sky .wordmark{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}   /* the film's title is in the picture; this stays for screen readers */
 #title.sky.fresh .title-card{animation:startIn .6s .2s both}
@@ -382,7 +383,7 @@ body.present .envunder{width:16%;left:9%;top:58%}
     <img class="sky-cloud" src="intro/cloud-1.png" alt="">
     <img class="sky-cloud" src="intro/cloud-2.png" alt="">
     <img class="sky-cloud" src="intro/cloud-3.png" alt="">
-    <img class="sky-title" src="intro/title.png" alt="" style="left:17.1875%;top:31.4815%;width:69.2708%">
+    <img class="sky-title" src="intro/title.png" alt="">
   </div>
   <div class="title-card">
     <h2 class="wordmark">Bluebird Post</h2>
@@ -1577,24 +1578,53 @@ function sampleLetter(){   // a first postcard, so the Mac has something to show
 
 /* ================= the sky title: the intro's last frame, clouds still drifting ================= */
 // positions and speeds measured from the film's last second (in the film's 1920 x 1080 pixels), so the
-// live clouds carry on exactly where the film leaves them
-const SKY = [{x: 608, y: 0, w: 472, v: 221}, {x: -196, y: 609, w: 334, v: 73}, {x: 30, y: 826, w: 306, v: 64}];
-const skyStage = $('skyStage'), skyImgs = [...skyStage.querySelectorAll('.sky-cloud')];
+// live clouds carry on exactly where the film leaves them (negative v drifts left)
+const SKY = [{x: -236, y: 88, w: 472, v: 64.5}, {x: 1582, y: 508, w: 330, v: -91.6}, {x: -232, y: 822, w: 464, v: 37.2}];
+// the title and the last envelopes keep moving as in the film's ending (the After Effects layer was made by the
+// same rules): the logo bobs a pixel step every second, the envelopes flutter up and away, all stepped at 12 fps.
+// SKY_K0 is the layer's time on the film's last frame.
+const SKY_K0 = 5.9166667, SKY_LOGO = {x: 468, y: 253, w: 984, h: 534, px: 6};
+const SKY_ENV = [[934.2,450.71,2.3623,1.2422],[1109.44,616.19,3.9162,.7133],[525.43,463.96,5.0983,1.119],[1246.69,585.4,4.706,1.3969],[1169.88,713.14,5.8372,1.1925],[1267.98,294.96,.2183,1.3387],[701.91,416.05,.8114,1.1076],[497.21,679.71,1.7903,1.1951],[1364.13,621.62,2.5473,1.0999],[1309.6,632.82,1.5135,.6061],[1333.68,585.89,.381,1.0408],[1047.59,409.65,5.3162,.7918],[609.54,418.18,2.0303,1.3073],[1114.55,318.11,2.362,.6822]];
+const SKY_ENV_SIZE = [[36, 33], [30, 21], [36, 33]];
+let skyK = SKY_K0, skyHold = 0, skyStep = -1;
+const skyStage = $('skyStage'), skyImgs = [...skyStage.querySelectorAll('.sky-cloud')], skyTitle = skyStage.querySelector('.sky-title');
 SKY.forEach((c, i) => { c.x0 = c.x; c.el = skyImgs[i]; });
+const skyEnvs = SKY_ENV.map(() => { const im = document.createElement('img'); im.className = 'sky-env'; im.alt = ''; skyStage.appendChild(im); im.dataset.f = ''; return im; });
 skyStage.querySelector('.sky-bg').addEventListener('error', () => $('title').classList.remove('sky'));   // no picture: fall back to the cliff title
 function sizeSkyStage(){
   const w = Math.max(innerWidth, innerHeight * 16 / 9), h = w * 9 / 16, l = (innerWidth - w) / 2, t = (innerHeight - h) / 2;
   Object.assign(skyStage.style, {width: w + 'px', height: h + 'px', left: l + 'px', top: t + 'px'});
   const card = document.querySelector('#title .title-card');
-  card.style.left = innerWidth / 2 + 'px'; card.style.top = Math.min(innerHeight - 70, t + h * .815) + 'px';   // START under the title, clear of the low cloud
+  card.style.left = innerWidth / 2 + 'px'; card.style.top = Math.min(innerHeight - 70, t + h * .835) + 'px';   // START under the title, clear of the low cloud
   for (const c of SKY){ c.el.style.top = c.y / 10.8 + '%'; c.el.style.width = c.w / 19.2 + '%'; c.el.style.left = c.x / 19.2 + '%'; }
+  Object.assign(skyTitle.style, {left: SKY_LOGO.x / 19.2 + '%', width: SKY_LOGO.w / 19.2 + '%'});
+  skyStep = -1; skyPose();
+}
+function skyPose(){   // the logo and envelopes at the layer's time skyK (whole 1/12 s steps, like the film)
+  const step = Math.floor(skyK * 12 + 1e-6);
+  if (step === skyStep) return; skyStep = step;
+  const q = step / 12 - 2.5, s = Math.sin(Math.PI * q), bob = s > .3 ? -SKY_LOGO.px : s < -.3 ? SKY_LOGO.px : 0;
+  skyTitle.style.top = (SKY_LOGO.y + bob) / 10.8 + '%';
+  const tt = q - .1;
+  SKY_ENV.forEach(([x0, y0, ph, sp], i) => {
+    const im = skyEnvs[i], f = ((Math.floor(tt * 8 + ph * 3) % 3) + 3) % 3, [w, h] = SKY_ENV_SIZE[f];
+    const x = Math.trunc(x0 + tt * 90 * sp + Math.sin(tt * 2 + ph) * 30), y = Math.trunc(y0 - tt * 70 * sp + Math.cos(tt * 3 + ph) * 20);
+    const on = x > -w && x < 1920 && y > -h && y < 1080;
+    im.hidden = !on; if (!on) return;
+    if (im.dataset.f !== String(f)){ im.src = 'intro/env-' + f + '.png'; im.dataset.f = f; }
+    Object.assign(im.style, {left: x / 19.2 + '%', top: y / 10.8 + '%', width: w / 19.2 + '%'});
+  });
 }
 function skyTick(dt){
+  if (skyHold > 0){ skyHold -= dt; return; }   // hold the film's last frame while the film fades out over it
+  if (reduce) return;
   for (const c of SKY){
-    c.x += c.v * dt * (reduce ? 0 : 1);
-    if (c.x > 1940) c.x = -c.w - 20 - Math.random() * 120;
+    c.x += c.v * dt;
+    if (c.v > 0 && c.x > 1940) c.x = -c.w - 20 - Math.random() * 120;
+    if (c.v < 0 && c.x < -c.w - 20) c.x = 1940 + Math.random() * 120;
     c.el.style.left = c.x / 19.2 + '%';
   }
+  skyK += dt; skyPose();
 }
 addEventListener('resize', sizeSkyStage); sizeSkyStage();
 
@@ -1604,7 +1634,8 @@ let introOn = false;
 function endIntro(){
   if (!introOn) return; introOn = false;
   introVid.pause();
-  SKY.forEach(c => c.x = c.x0);   // back to where the film ends, so the live clouds pick up from its last frame
+  SKY.forEach(c => { c.x = c.x0; c.el.style.left = c.x / 19.2 + '%'; });   // back to where the film ends, so the live sky picks up from its last frame
+  skyK = SKY_K0; skyHold = .5; skyPose();
   $('title').classList.add('fresh');
   intro.classList.add('done'); setTimeout(() => { intro.hidden = true; }, 500);
   $('startForm').querySelector('button').focus({preventScroll: true});
