@@ -633,9 +633,9 @@ $('sound').onclick = () => { soundOn = !soundOn; $('sound').setAttribute('aria-p
    Drawn exactly the way the device draws it (same squares, same lines, same flood fill, a color map kept alongside),
    so a fill poured on the device spreads into exactly the same shape here. */
 const PW = 376, PH = 262, TAB = 20, TOPY = TAB + 2;      // nothing is painted under the name-tab row
-const INKS = ['#FFFFFF', '#14357F', '#2F86EB', '#FFC21A', '#E8453C', '#3DAA5C', '#8A5A33', '#F08BB4'];   // 0 is the paper
-const INK_NAMES = ['paper white', 'navy', 'sky blue', 'yellow', 'red', 'green', 'brown', 'pink'];
-const POT_ORDER = [1, 2, 3, 4, 5, 6, 7, 0], PEN_SIZES = [2, 4, 7, 12], ERASE_SIZES = [6, 10, 16, 24];
+const INKS = ['#FFFFFF', '#14357F', '#2F86EB', '#FFC21A', '#E8453C', '#3DAA5C', '#8A5A33', '#F08BB4', '#111111'];   // 0 is the paper; 1 navy is only in older postcards, 8 black took its pot
+const INK_NAMES = ['paper white', 'navy', 'sky blue', 'yellow', 'red', 'green', 'brown', 'pink', 'black'];
+const POT_ORDER = [8, 2, 3, 4, 5, 6, 7, 0], PEN_SIZES = [2, 4, 7, 12], ERASE_SIZES = [6, 10, 16, 24];
 const STAMPS = [
   ['.##.##..', '#######.', '#######.', '.#####..', '..###...', '...#....', '........', '........'],
   ['...#....', '...#....', '#######.', '.#####..', '..###...', '.##.##..', '.#...#..', '........'],
@@ -807,7 +807,7 @@ function renderStrip(box, st, onchange, dotUnit = 'cqw', dotScale = 1 / 4.8){
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
 /* ================= the device ================= */
 let name = 'Devin';
-const dev = {tool: 'pen', sizeIdx: 0, ink: 1, stampIdx: 0};
+const dev = {tool: 'pen', sizeIdx: 0, ink: 8, stampIdx: 0};
 const devClock = {t0: null}, surfF = makeSurface($('dInk'), dev, devClock, 0), surfB = makeSurface($('dInkB'), dev, devClock, 1);
 let devBack = true;   // the back (the message) comes first
 const devSideSize = [0, 0];   // each side keeps its own brush size; both start on the thinnest
@@ -1817,7 +1817,7 @@ async function connectDevice(){
 $('connect').onclick = connectDevice;
 
 /* ================= write back: answer a letter from the Mac ================= */
-const padSt = {tool: 'pen', sizeIdx: 1, ink: 1, stampIdx: 0};
+const padSt = {tool: 'pen', sizeIdx: 1, ink: 8, stampIdx: 0};
 backPaper($('pLines'));
 const pad = makeSurface($('pInk'), padSt, {t0: null}, 1);   // the Mac writes a message: the back of a postcard
 $('pFill').hidden = true;
@@ -2097,7 +2097,7 @@ function liveEvent(j){
   if (j.e === 'pen' || j.e === 'tap'){
     const x = Math.max(0, Math.min(PW, +j.x || 0)), y = Math.max(0, Math.min(PH, +j.y || 0));
     if (!live.disp || Math.abs(x - live.disp[0]) + Math.abs(y - live.disp[1]) > 60 || now() - live.at > 300) live.disp = [x, y];   // a new stroke: jump there
-    live.pen = [x, y]; live.ink = Math.max(0, Math.min(7, +j.c || 0)); live.at = now();
+    live.pen = [x, y]; live.ink = Math.max(0, Math.min(8, +j.c || 0)); live.at = now();
     if (j.e === 'tap') live.bursts.push({x, y, ink: live.ink, t: now()});
     ghost(side, x, y, live.ink, j.e === 'tap');
   }

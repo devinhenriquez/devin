@@ -105,7 +105,7 @@ struct Pt { int16_t x, y; uint32_t t; };
 struct Stroke { uint8_t tool, size; uint16_t start, count; uint8_t color, side; };   // side 0 = the front (the picture), 1 = the back (the message)   // a stamp keeps its shape number in size
 std::vector<Pt> pts; std::vector<Stroke> strokes;
 const size_t MAX_PTS = 4000;
-Tool tool = PEN; uint8_t sizeIdx = 0, inkIdx = 1, stampIdx = 0;
+Tool tool = PEN; uint8_t sizeIdx = 0, inkIdx = 8, stampIdx = 0;   // the pen starts on black
 uint8_t sideSize[2] = {0, 0};   // each side keeps its own brush size; both start on the thinnest
 bool paletteOpen = false;      // the color palette covers the card while it's open
 // The home screen is a sky: the bird flies loops and rolls while it waits for a postcard to be made.
@@ -131,8 +131,8 @@ int streakDrawn[9];
 uint32_t skyT0 = 0, skyLast = 0;
 bool skyMade = false, canvasOk = false;
 // where the bird is right now (worked out once per frame)
-struct BirdNow { float x, y, rot, sq; bool right, bubble, trick, up; };
-BirdNow bn{95, 190, 0, 1, true, false, false, true};
+struct BirdNow { float x, y, rot, sq; bool right, bubble, trick, up; float ex, ey; bool env; float cx, cy; bool cloud; int zzz; };   // env: a little envelope at (ex, ey); cloud: a nap cloud at (cx, cy); zzz: how many z's
+BirdNow bn{95, 190, 0, 1, true, false, false, true, 0, 0, false, 0, 0, false, 0};
 bool onBack = true;   // which side of the postcard is showing
 uint32_t t0 = 0; bool drawing = false, wasTouch = false;
 
@@ -352,8 +352,8 @@ void toast(const char* msg) {
 
 // ---------- the drawing screen ----------
 // ink: index 0 is the paper itself (painting with it erases), then navy, sky, yellow, red, green, brown, pink
-uint16_t PAL[8];
-const uint8_t POT_ORDER[8] = {1, 2, 3, 4, 5, 6, 7, 0};   // the ink pots, left to right
+uint16_t PAL[9];   // 0 paper, 1 navy (old postcards only), 2 sky, 3 yellow, 4 red, 5 green, 6 brown, 7 pink, 8 black
+const uint8_t POT_ORDER[8] = {8, 2, 3, 4, 5, 6, 7, 0};   // black took navy's pot (Dec 3)   // the ink pots, left to right
 Box sizeBox(int i)  { return Box{PX + 178 + i * 50, STRIP_Y, 46, 40}; }
 Box stampBox(int i) { return Box{PX + i * 94, STRIP_Y, 88, 40}; }
 Box palBox(int i)   { return Box{PX + 8 + (i % 4) * 92, PY + 52 + (i / 4) * 108, 86, 100}; }   // the palette's swatches, over the card
@@ -678,7 +678,7 @@ bool parseLetter(const std::string& j, Letter& L) {
       size_t k2 = after + 1; while (k2 < j.size() && (isdigit((unsigned char)j[k2]) || j[k2] == '-' || j[k2] == ' ')) k2++;
       if (k2 < j.size() && j[k2] == ',') side = atoi(j.c_str() + k2 + 1) ? 1 : 0;
     }
-    Stroke st{(uint8_t)tl, (uint8_t)(tl == STAMP ? std::max(0, std::min(size, 3)) : std::max(1, std::min(size, 30))), (uint16_t)L.pts.size(), 0, (uint8_t)std::max(0, std::min(color, 7)), (uint8_t)side};
+    Stroke st{(uint8_t)tl, (uint8_t)(tl == STAMP ? std::max(0, std::min(size, 3)) : std::max(1, std::min(size, 30))), (uint16_t)L.pts.size(), 0, (uint8_t)std::max(0, std::min(color, 8)), (uint8_t)side};
     const char* p = j.c_str() + lb + 1; const char* end = j.c_str() + rb; long v[3]; int k = 0;
     while (p < end) { char* e; long n = strtol(p, &e, 10); if (e == p) { p++; continue; } v[k++] = n; p = e;
       if (k == 3) { if (L.pts.size() < MAX_PTS) { L.pts.push_back({(int16_t)v[0], (int16_t)v[1], (uint32_t)v[2]}); st.count++; } k = 0; } }
@@ -1136,21 +1136,132 @@ void bootAnimation() {
 const float SKY_LOOP = 12.0f; const int BIRD_S = 5;
 float lerpf(float a, float b, float u) { return a + (b - a) * u; }
 float smooth(float u) { return u * u * (3 - 2 * u); }
+// The routines (Dec 3): the old 12 s show first, then the others one after another in a shuffled order (a new
+// order each round). Each starts and ends where the bird waits (95, 190, facing right), so they follow on smoothly.
+// The delivery run only plays when there's an unread postcard. FORCE_ROUTINE >= 0 plays just that one (for testing).
+enum { RT_CLASSIC, RT_BACKWARDS, RT_DIVE, RT_PERCH, RT_DELIVER, RT_HOVER, RT_NAP, RT_CHASE, RT_LOOPS, RT_N };
+const float RT_DUR[RT_N] = {12.0f, 5.5f, 5.0f, 6.5f, 6.5f, 5.0f, 7.5f, 6.5f, 5.5f};
+int FORCE_ROUTINE = -1;
+const float HX = 95, HY = 190;   // where the bird waits
+bool homeHasNew() { for (auto& m : mailFor(me)) if (!m.read) return true; return false; }
+int routineFor(int k) {   // the k-th routine since the home screen came up
+  if (FORCE_ROUTINE >= 0) return FORCE_ROUTINE;
+  if (k == 0) return RT_CLASSIC;
+  int round = (k - 1) / 8, i = (k - 1) % 8, order[8] = {RT_BACKWARDS, RT_DIVE, RT_PERCH, RT_DELIVER, RT_HOVER, RT_NAP, RT_CHASE, RT_LOOPS};
+  uint32_t h = 2166136261u ^ (uint32_t)round * 16777619u;
+  for (int j = 7; j > 0; j--) { h = h * 1664525u + 1013904223u; int r = (h >> 8) % (j + 1); std::swap(order[j], order[r]); }
+  if (round == 0 && order[0] == RT_BACKWARDS) std::swap(order[0], order[1]);   // something new straight after the show
+  if (round == 0 && order[0] == RT_CLASSIC) std::swap(order[0], order[1]);
+  return order[i];
+}
+// moves along a straight line from a to b, facing the way it goes, nose tilted with the climb
+void flyTo(float ax, float ay, float bx2, float by2, float u, float arc) {
+  float v = smooth(std::max(0.0f, std::min(1.0f, u)));
+  bn.x = lerpf(ax, bx2, v); bn.y = lerpf(ay, by2, v) - sinf(v * PI) * arc;
+  bn.right = bx2 >= ax;
+  float dy = (by2 - ay) - arc * PI * cosf(v * PI), dx = fabsf(bx2 - ax) + 1;
+  bn.rot = std::max(-35.0f, std::min(35.0f, (float)(-atan2f(dy, dx) * 180 / PI * .6f)));
+}
+void routineAt(int r, float t) {
+  const float bob = sinf(t * 4) * 4;
+  bn = BirdNow{HX, HY + bob, 0, 1, true, false, false, true, 0, 0, false, 0, 0, false, 0};
+  float flapP = .16f;
+  switch (r) {
+  case RT_CLASSIC:   // the original show: cruise with a thought bubble, loop, swoop, barrel roll, turn, climb and dive back
+    bn.bubble = t > .5f && t < 2.5f;
+    if (t < 2.5f) {}
+    else if (t < 4.0f) { float a = smooth((t - 2.5f) / 1.5f) * 2 * PI;
+      bn.x = 95 + 52 * sinf(a); bn.y = 190 - 52 + 52 * cosf(a); bn.rot = a * 180 / PI; bn.trick = true; }
+    else if (t < 6.0f) { float u = smooth((t - 4) / 2);
+      bn.x = lerpf(95, 385, u); bn.y = 190 - sinf(u * PI) * 70; bn.rot = atan2f(cosf(u * PI) * 70 * PI, 290) * 180 / PI * .8f; }
+    else if (t < 7.2f) { bn.x = 385; bn.sq = cosf((t - 6) / 1.2f * 2 * PI); bn.trick = true; }
+    else if (t < 8.0f) { bn.x = 385; bn.right = t < 7.6f; }
+    else if (t < 10.0f) { float u = (t - 8) / 2; bn.right = false;
+      if (u < .35f) { float v = smooth(u / .35f); bn.x = lerpf(385, 400, v); bn.y = lerpf(190, 110, v); bn.rot = 20 * v; }
+      else { float v = smooth((u - .35f) / .65f); bn.x = lerpf(400, 95, v); bn.y = 110 + sinf(v * PI) * 120 + 80 * v; bn.rot = -40 * cosf(v * PI); bn.trick = true; } }
+    else { bn.sq = t < 10.2f ? -1 : 1; }
+    break;
+  case RT_BACKWARDS:   // flies out to the right, then all the way back flying backwards, flapping hard
+    if (t < 1.6f) flyTo(HX, HY, 385, 165, t / 1.6f, 30);
+    else if (t < 4.6f) { float u = (t - 1.6f) / 3.0f, v = smooth(u);
+      bn.x = lerpf(385, HX, v); bn.y = lerpf(165, HY, v) + sinf(u * PI * 4) * 6; bn.right = true; bn.rot = 12 + sinf(u * PI * 6) * 5; flapP = .07f;
+      if (u > .1f && u < .9f) bn.trick = true; }
+    else { float u = (t - 4.6f) / .9f; bn.rot = 12 * (1 - u); bn.sq = u < .5f ? 1 - u * 1.4f : .3f + (u - .5f) * 1.4f; }   // a little shake
+    break;
+  case RT_DIVE:   // climbs to the top, hangs there a moment, dives steeply past the buttons and pulls up
+    if (t < 1.3f) flyTo(HX, HY, 300, 45, t / 1.3f, 0), bn.rot = 30 * sinf(t / 1.3f * PI);
+    else if (t < 1.7f) { bn.x = 300; bn.y = 45 + sinf((t - 1.3f) * 20) * 2; bn.rot = -10; flapP = .08f; }
+    else if (t < 2.6f) { float u = (t - 1.7f) / .9f, v = u * u; bn.x = lerpf(300, 340, v); bn.y = lerpf(45, 275, v); bn.rot = -70; bn.up = true; bn.trick = true; flapP = 99; }
+    else if (t < 3.4f) { float u = (t - 2.6f) / .8f, a = u * PI * .9f; bn.right = false; bn.x = 340 - sinf(a) * 70; bn.y = 275 - (1 - cosf(a)) * 70; bn.rot = -70 + u * 110; bn.trick = true; }
+    else flyTo(340 - sinf(PI * .9f) * 70, 275 - (1 - cosf(PI * .9f)) * 70, HX, HY, (t - 3.4f) / 1.6f, 25), bn.right = t > 4.8f ? true : false;
+    break;
+  case RT_PERCH: {   // lands on top of WRITE TO..., pecks at it, looks round, flies back
+    Box w{150, 166, 180, 64}; for (auto& it : homeItems) if (it.style == 1) w = it.b;
+    const float px = w.x + w.w * .55f, py = w.y - 54;   // feet on the button's top edge
+    if (t < 1.4f) flyTo(HX, HY, px, py, t / 1.4f, 50);
+    else if (t < 5.2f) { float u = t - 1.4f; bn.x = px; bn.y = py; bn.up = true; flapP = 99; bn.right = true;
+      float pk = fmodf(u, 1.3f);
+      if (u < 2.6f && pk > .3f && pk < .75f) bn.rot = (((int)((pk - .3f) / .15f)) % 2 == 0) ? -30 : -5;   // three quick pecks
+      if (u >= 2.6f && u < 3.2f) bn.right = false;   // looks the other way
+      if (u >= 3.2f && u < 3.4f) bn.y = py - 6; }    // a hop
+    else flyTo(px, py, HX, HY, (t - 5.2f) / 1.3f, 40);
+    break; }
+  case RT_DELIVER: {   // off to the left, back in under your postcard with an envelope, tosses it into the card from the right, back home
+    Box c{90, 70, 300, 38}; for (auto& it : homeItems) if (it.style == 0 && it.label.rfind("From", 0) == 0) { c = it.b; break; }
+    const float hx = std::min(445.0f, c.x + c.w + 55.0f), hy = c.y + 58, tx = c.x + c.w - 40.0f, ty = c.y + c.h / 2.0f;
+    if (t < 1.0f) flyTo(HX, HY, -90, 160, t, 30);
+    else if (t < 2.9f) { flyTo(-90, 150, hx, hy, (t - 1.0f) / 1.9f, -25); bn.env = true; bn.ex = bn.x + 4; bn.ey = bn.y + 50; }
+    else if (t < 4.0f) { float u = (t - 2.9f) / 1.1f; bn.x = hx; bn.y = hy + sinf(u * PI * 4) * 3; bn.right = false; flapP = .07f;
+      if (u < .25f) { bn.env = true; bn.ex = hx - 4; bn.ey = hy + 50; }
+      else if (u < .75f) { float v = (u - .25f) / .5f; bn.env = true; bn.ex = lerpf(hx - 4, tx, v); bn.ey = lerpf(hy + 50, ty, v) - sinf(v * PI) * 40; }   // tossed into the card
+      if (u > .7f && u < .95f) { bn.trick = true; }   // a sparkle as it lands
+      bn.rot = u > .25f && u < .45f ? 15 : 0; }
+    else { flyTo(hx, hy, HX, HY, (t - 4.0f) / 2.2f, 35); if (t > 6.2f) bn.right = true; }
+    break; }
+  case RT_HOVER:   // flies out, hovers flapping fast, looks left and right, comes back
+    if (t < 1.2f) flyTo(HX, HY, 330, 160, t / 1.2f, 30);
+    else if (t < 3.8f) { float u = t - 1.2f; bn.x = 330; bn.y = 160 + sinf(u * 6) * 3; flapP = .06f; bn.rot = 8;
+      bn.right = !(u > .8f && u < 1.4f) && !(u > 1.9f && u < 2.2f); }
+    else flyTo(330, 160, HX, HY, (t - 3.8f) / 1.2f, 30);
+    break;
+  case RT_NAP: {   // a cloud drifts in, it lands on it and dozes (z z z), wakes with a start and flies back
+    const float nx = 415, ny = 128;   // up and to the right, clear of the buttons
+    bn.cloud = true; bn.cy = ny + 52;
+    bn.cx = t < 1.4f ? lerpf(560, nx, smooth(t / 1.4f)) : t < 5.6f ? nx : nx + (t - 5.6f) * 110;
+    if (t < 1.4f) flyTo(HX, HY, nx, ny, t / 1.4f, 40);
+    else if (t < 5.6f) { float u = t - 1.4f; bn.x = nx; bn.y = ny + (u < 3.6f ? sinf(u * 2) * 1.5f : 0); bn.up = true; flapP = 99; bn.right = false;
+      bn.rot = u > .4f && u < 3.6f ? -10 : 0;   // nodding off
+      if (u > .6f && u < 3.6f) bn.zzz = 1 + ((int)((u - .6f) / .5f)) % 3;
+      if (u >= 3.6f && u < 3.9f) bn.y = ny - 10, bn.trick = true; }   // wakes with a start
+    else flyTo(nx, ny, HX, HY, (t - 5.6f) / 1.9f, 40);
+    break; }
+  case RT_CHASE: {   // a little envelope blows across; it turns, chases it, catches it and carries it off; back from the left
+    const float ex = lerpf(-30, 420, std::min(1.0f, t / 3.6f)), ey = 120 + sinf(t * 3.2f) * 26;
+    if (t < 3.6f) { bn.env = true; bn.ex = ex; bn.ey = ey; }
+    if (t < .9f) { bn.sq = t < .5f ? 1 : -1; if (t > .5f) bn.sq = 1; }   // looks back at it
+    else if (t < 3.6f) { float u = (t - .9f) / 2.7f, v = smooth(u); bn.x = lerpf(HX, ex - 6, v); bn.y = lerpf(HY, ey - 50, v); bn.right = true; flapP = .07f;
+      bn.rot = std::max(-30.0f, std::min(30.0f, -(bn.y - HY) * .1f)); }
+    else if (t < 4.6f) { flyTo(414, 70, 580, 40, (t - 3.6f) / 1.0f, 0); bn.env = true; bn.ex = bn.x + 4; bn.ey = bn.y + 50; }   // got it
+    else flyTo(-90, HY - 20, HX, HY, (t - 4.6f) / 1.9f, 10);
+    break; }
+  case RT_LOOPS:   // out to the middle, two loop-the-loops, back
+    if (t < 1.0f) flyTo(HX, HY, 230, 175, t, 20);
+    else if (t < 4.0f) { float a = smooth((t - 1.0f) / 3.0f) * 4 * PI; bn.x = 230 + 58 * sinf(a) + (t - 1.0f) * 4; bn.y = 175 - 58 + 58 * cosf(a); bn.rot = a * 180 / PI; bn.trick = true; flapP = .09f; }
+    else flyTo(242, 175, HX, HY, (t - 4.0f) / 1.5f, 25);
+    break;
+  }
+  if (flapP < 50) bn.up = ((int)(t / (bn.trick ? std::min(flapP, .09f) : flapP))) % 2 == 0;
+}
+int rtK = 0; float rtT0 = 0;   // which routine is playing (its number since the home screen came up) and when it started
 void birdAt(float t) {
-  t = fmodf(t, SKY_LOOP); float bob = sinf(t * 4) * 4;
-  bn = BirdNow{95, 190 + bob, 0, 1, true, t > .5f && t < 2.5f, false, true};
-  if (t < 2.5f) {}
-  else if (t < 4.0f) { float a = smooth((t - 2.5f) / 1.5f) * 2 * PI;                       // loop-de-loop
-    bn.x = 95 + 52 * sinf(a); bn.y = 190 - 52 + 52 * cosf(a); bn.rot = a * 180 / PI; bn.trick = true; }
-  else if (t < 6.0f) { float u = smooth((t - 4) / 2);                                       // swoop over to the right
-    bn.x = lerpf(95, 385, u); bn.y = 190 - sinf(u * PI) * 70; bn.rot = atan2f(cosf(u * PI) * 70 * PI, 290) * 180 / PI * .8f; }
-  else if (t < 7.2f) { bn.x = 385; bn.sq = cosf((t - 6) / 1.2f * 2 * PI); bn.trick = true; }   // barrel roll
-  else if (t < 8.0f) { bn.x = 385; bn.right = t < 7.6f; }                                       // turn around
-  else if (t < 10.0f) { float u = (t - 8) / 2; bn.right = false;                                 // climb, then dive back
-    if (u < .35f) { float v = smooth(u / .35f); bn.x = lerpf(385, 400, v); bn.y = lerpf(190, 110, v); bn.rot = 20 * v; }
-    else { float v = smooth((u - .35f) / .65f); bn.x = lerpf(400, 95, v); bn.y = 110 + sinf(v * PI) * 120 + 80 * v; bn.rot = -40 * cosf(v * PI); bn.trick = true; } }
-  else { bn.sq = t < 10.2f ? -1 : 1; }                                                          // and turn to face the buttons again
-  bn.up = ((int)(t / (bn.trick ? .09f : .16f))) % 2 == 0;
+  if (t < rtT0) { rtK = 0; rtT0 = 0; }
+  for (int guard = 0; guard < 64; guard++) {
+    int r = routineFor(rtK);
+    if (r == RT_DELIVER && !homeHasNew()) r = RT_HOVER;   // nothing to deliver: it hovers instead
+    if (t - rtT0 < RT_DUR[r]) { routineAt(r, t - rtT0); return; }
+    rtT0 += RT_DUR[r]; rtK++;
+  }
+  routineAt(RT_CLASSIC, 0);
 }
 // the screen angle (clockwise) for the bird sprite: a left-facing bird is the mirrored sprite, so it tilts the other way
 float birdAngle() { return bn.right ? -bn.rot : bn.rot; }
@@ -1159,6 +1270,9 @@ Rc birdRect() {
   float hw = (fabsf(w * cosf(a)) + fabsf(h * sinf(a))) / 2 + BIRD_S + 2, hh = (fabsf(w * sinf(a)) + fabsf(h * cosf(a))) / 2 + BIRD_S + 2;   // a little extra: rotated pixels can land just outside
   Rc r{(int)(bn.x - hw), (int)(bn.y - hh), (int)(2 * hw) + 1, (int)(2 * hh) + 1};
   if (bn.bubble) { int ax = (int)bn.x + 44, ay = (int)bn.y - 28; r = unite(r, Rc{ax - 4, ay - 52, 94, 56}); }
+  if (bn.env) r = unite(r, Rc{(int)bn.ex - 12, (int)bn.ey - 9, 26, 19});
+  if (bn.cloud) r = unite(r, Rc{(int)bn.cx - 62, (int)bn.cy - 34, 128, 58});
+  if (bn.zzz) r = unite(r, Rc{(int)bn.x - 100, (int)bn.y - 92, 184, 50});
   return r;
 }
 Rc sparkRect(uint32_t now) {
@@ -1391,6 +1505,15 @@ void paintSky(lgfx::LovyanGFX& g, int ox, int oy, int w, int h, float t) {
   for (int i = 0; i < sparkN; i++) { uint32_t age = now - sparks[i].t; if (age >= 450) continue;
     int r = age < 220 ? 2 : 1; if (meets(R, sparks[i].x - r, sparks[i].y - r, 2 * r + 1, 2 * r + 1)) g.fillRect(sparks[i].x - r - ox, sparks[i].y - r - oy, 2 * r + 1, 2 * r + 1, PAPER); }
   Rc br = birdRect();
+  if (bn.cloud && meets(R, (int)bn.cx - 62, (int)bn.cy - 34, 128, 58)) {   // the nap cloud
+    const int bl[4][3] = {{0, 0, 7}, {8, -3, 9}, {17, 0, 7}, {9, 2, 7}}; const float cs = 3.2f; const int x0 = (int)bn.cx - (int)(9 * cs), y0 = (int)bn.cy;
+    for (int pass = 0; pass < 2; pass++) for (auto& b : bl)
+      g.fillCircle(x0 + (int)(b[0] * cs) - ox, y0 + (int)(b[1] * cs) + (pass ? 0 : 2) - oy, (int)(b[2] * cs), pass ? PAPER : LINEC); }
+  if (bn.env && meets(R, (int)bn.ex - 12, (int)bn.ey - 9, 26, 19)) {   // a little envelope (2 px pixels): paper, ink edge, the flap's V, a yellow stamp
+    const int x = (int)bn.ex - 11 - ox, y = (int)bn.ey - 8 - oy;
+    g.fillRect(x + 2, y + 2, 22, 16, INK); g.fillRect(x, y, 22, 16, INK); g.fillRect(x + 2, y + 2, 18, 12, PAPER);
+    for (int i = 0; i < 4; i++) { g.fillRect(x + 2 + i * 2, y + 2 + i * 2, 2, 2, LINEC); g.fillRect(x + 18 - i * 2, y + 2 + i * 2, 2, 2, LINEC); }
+    g.fillRect(x + 15, y + 4, 4, 4, BEAK); }
   if (meets(R, br.x, br.y, br.w, br.h)) {
     bool mirror = !bn.right; if (bn.sq < 0) mirror = !mirror;
     if (!birdSprOk) {   // no sprites: the plain bird, unrotated, a block per pixel
@@ -1404,6 +1527,10 @@ void paintSky(lgfx::LovyanGFX& g, int ox, int oy, int w, int h, float t) {
     sp.pushRotateZoom(&g, (float)(lroundf(bn.x) - ox), (float)(lroundf(bn.y) - oy),   // whole pixels, so every piece of the screen agrees
                      birdAngle(), BIRD_S / 2.0f * std::max(.2f, fabsf(bn.sq)), BIRD_S / 2.0f, CLEAR_PX);   // the new bird has twice the pixels
     }
+    for (int i = 0; i < bn.zzz; i++) {   // z z z, each a little bigger and higher
+      const int k = 2 + i, zx = (int)bn.x + (bn.x > 300 ? -40 - i * 14 - 4 * k : 28 + i * 14) - ox, zy = (int)bn.y - 52 - i * 14 - oy;   // on the open side
+      g.fillRect(zx, zy, 4 * k, k, PAPER); g.fillRect(zx, zy + 4 * k - k, 4 * k, k, PAPER);
+      for (int j = 0; j < 3; j++) g.fillRect(zx + (3 - j) * k - k / 2, zy + k + j * k * 2 / 3, k, k, PAPER); }
     if (bn.bubble) {   // a thought bubble: an empty postcard, and dots that tick while it waits
       int ax = (int)bn.x + 44 - ox, ay = (int)bn.y - 28 - oy, bx = ax + 18, by = ay - 50;
       g.fillCircle(ax, ay, 3, PAPER); g.drawCircle(ax, ay, 3, DEEP); g.fillCircle(ax + 10, ay - 10, 5, PAPER); g.drawCircle(ax + 10, ay - 10, 5, DEEP);
@@ -2070,7 +2197,7 @@ void setup() {
   PAPER = tft.color565(0xFF, 0xFF, 0xFF); LINEC = tft.color565(0xC9, 0xDE, 0xF8); SCREEN = tft.color565(0xDC, 0xEB, 0xFC);
   BEAK = tft.color565(0xFF, 0xC2, 0x1A); WING = tft.color565(0x22, 0x70, 0xD6);
   PAL[0] = PAPER; PAL[1] = INK; PAL[2] = SKY; PAL[3] = BEAK; PAL[4] = tft.color565(0xE8, 0x45, 0x3C);
-  PAL[5] = tft.color565(0x3D, 0xAA, 0x5C); PAL[6] = tft.color565(0x8A, 0x5A, 0x33); PAL[7] = tft.color565(0xF0, 0x8B, 0xB4);
+  PAL[5] = tft.color565(0x3D, 0xAA, 0x5C); PAL[6] = tft.color565(0x8A, 0x5A, 0x33); PAL[7] = tft.color565(0xF0, 0x8B, 0xB4); PAL[8] = tft.color565(0x11, 0x11, 0x11);
   makeBird(birdUp, true); makeBird(birdDown, false); makeEnvelope();
   // why did the board last restart? (shown for 3 s only when it was a crash or a power dip, to help find problems)
   esp_reset_reason_t why = esp_reset_reason();
