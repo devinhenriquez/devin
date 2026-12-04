@@ -71,6 +71,7 @@ public:
 };
 LGFX tft;
 lgfx::LGFX_Sprite canvas(&tft);   // a piece of the screen, built off screen
+lgfx::LGFX_Sprite tcan(&tft);     // a strip of the screen, built off screen, for the screen-to-screen moves
 lgfx::LGFX_Sprite birdSpr[4];      // wings up, wings down, and both mirrored (for the home sky)
 Preferences prefs;
 
@@ -112,6 +113,14 @@ bool paletteOpen = false;      // the color palette covers the card while it's o
 struct HomeItem { Box b; std::string label; uint8_t style; bool isNew; };   // style 0 white, 1 yellow
 std::vector<HomeItem> homeItems;
 std::string homeHead, homeSub;
+// ---------- the screen-to-screen moves (like a handheld's menus: the boxes slide away and the next screen's slide in) ----------
+// A screen can be laid out "dry" (nothing drawn): every box, card and line of words it would draw is recorded as a
+// Piece instead, so the move knows exactly where everything goes, and draws it the same way.
+enum : uint8_t { PK_TEXT, PK_FRAME, PK_BTN, PK_ENV, PK_HOME, PK_LOGO, PK_TENV, PK_BAR };
+struct Piece { uint8_t kind; Box b; std::string s; uint16_t col, col2; const lgfx::IFont* font; uint8_t datum; int maxW, ax, ay, sh; bool primary, recent, isNew, head; uint8_t style; };
+struct Anim { Piece p; Box from, to; float t0, dur, tShow, tHide; uint8_t ease; bool press; };   // one piece's move
+bool dry = false; bool recMute = false; std::vector<Piece> rec;
+Box tapBox{0, 0, 0, 0}; bool tapValid = false;   // the button just tapped (it can become the next screen's heading)
 struct SkyCloud { float x0; int y; float s; float v; int drawnX; };
 SkyCloud skyClouds[4] = {{0, 100, 1.6f, 9, -999}, {200, 210, 2.2f, 14, -999}, {380, 280, 1.4f, 11, -999}, {90, 150, 1.2f, 7, -999}};
 struct Spark { int16_t x, y; uint32_t t; };
@@ -294,22 +303,45 @@ void useFontOn(lgfx::LovyanGFX& g, const lgfx::IFont* f, const char* s, int maxW
   g.setFont(&SilkFont); g.setTextSize(k);
   while (s && k > 1 && g.textWidth(s) > maxW) { k--; g.setTextSize(k); }
 }
+void textFitOn(lgfx::LovyanGFX& g, const char* s, int x, int y, uint16_t col, const lgfx::IFont* font, textdatum_t datum, int maxW) {
+  useFontOn(g, font, s, maxW); g.setTextColor(col); g.setTextDatum(datum); g.drawString(s, x, y);
+}
+Box textBounds(const char* s, int x, int y, const lgfx::IFont* font, textdatum_t datum, int maxW) {
+  useFontOn(tft, font, s, maxW); int w = tft.textWidth(s), h = tft.fontHeight(); int d = (int)datum;
+  int bx = (d & 3) == 1 ? x - w / 2 : (d & 3) == 2 ? x - w : x, by = (d & 12) == 4 ? y - h / 2 : (d & 12) == 8 ? y - h : y;
+  return Box{bx - 1, by - 1, w + 2, h + 2};
+}
+void recText(const char* s, int x, int y, uint16_t col, const lgfx::IFont* font, textdatum_t datum, int maxW, int sh, uint16_t col2, bool head) {
+  Piece p{}; p.kind = PK_TEXT; p.s = s; p.col = col; p.col2 = col2; p.font = font; p.datum = (uint8_t)datum; p.maxW = maxW; p.sh = sh; p.head = head;
+  Box b = textBounds(s, x, y, font, datum, maxW); b.w += sh; b.h += sh; p.b = b; p.ax = x - b.x; p.ay = y - b.y; rec.push_back(p);
+}
 void textFit(const char* s, int x, int y, uint16_t col, const lgfx::IFont* font, textdatum_t datum, int maxW) {
-  useFontOn(tft, font, s, maxW); tft.setTextColor(col); tft.setTextDatum(datum); tft.drawString(s, x, y);
+  if (dry) { if (!recMute) recText(s, x, y, col, font, datum, maxW, 0, 0, false); return; }
+  textFitOn(tft, s, x, y, col, font, datum, maxW);
 }
 void text(const char* s, int x, int y, uint16_t col, const lgfx::IFont* font, textdatum_t datum) { textFit(s, x, y, col, font, datum, 470); }
 // a thick dark outline and a solid shadow, like the cards on the Mac's wire
+void pixFrameOn(lgfx::LovyanGFX& g, int x, int y, int w, int h, uint16_t fill) {
+  g.fillRect(x + 4, y + 4, w, h, INK); g.fillRect(x, y, w, h, fill);
+  for (int i = 0; i < 3; i++) g.drawRect(x + i, y + i, w - 2 * i, h - 2 * i, INK);
+}
 void pixFrame(int x, int y, int w, int h, uint16_t fill) {
-  tft.fillRect(x + 4, y + 4, w, h, INK); tft.fillRect(x, y, w, h, fill);
-  for (int i = 0; i < 3; i++) tft.drawRect(x + i, y + i, w - 2 * i, h - 2 * i, INK);
+  if (dry) { if (!recMute) { Piece p{}; p.kind = PK_FRAME; p.b = Box{x, y, w + 4, h + 4}; p.col = fill; rec.push_back(p); } return; }
+  pixFrameOn(tft, x, y, w, h, fill);
+}
+void buttonOn(lgfx::LovyanGFX& g, const Box& b, const char* label, bool primary) {
+  pixFrameOn(g, b.x, b.y, b.w, b.h, primary ? SKY : PAPER);
+  textFitOn(g, label, b.x + b.w / 2, b.y + b.h / 2, primary ? PAPER : INK, &fonts::Font2, textdatum_t::middle_center, b.w - 12);
 }
 void button(const Box& b, const char* label, bool primary) {
-  pixFrame(b.x, b.y, b.w, b.h, primary ? SKY : PAPER);
-  textFit(label, b.x + b.w / 2, b.y + b.h / 2, primary ? PAPER : INK, &fonts::Font2, textdatum_t::middle_center, b.w - 12);
+  if (dry) { Piece p{}; p.kind = PK_BTN; p.b = Box{b.x, b.y, b.w + 4, b.h + 4}; p.s = label; p.primary = primary; rec.push_back(p); return; }
+  buttonOn(tft, b, label, primary);
 }
 void plainSky();
 // the menu screens sit in the same sky as home: white pixel heading with a hard shadow
-void heading(const char* s) { plainSky(); menuKeep.push_back(Rc{0, 0, 480, 38}); text(s, 243, 13, DEEP, &fonts::Font4, textdatum_t::top_center); text(s, 240, 10, PAPER, &fonts::Font4, textdatum_t::top_center); }
+void heading(const char* s) { plainSky(); menuKeep.push_back(Rc{0, 0, 480, 38});
+  if (dry) { recText(s, 240, 10, PAPER, &fonts::Font4, textdatum_t::top_center, 470, 3, DEEP, true); return; }
+  text(s, 243, 13, DEEP, &fonts::Font4, textdatum_t::top_center); text(s, 240, 10, PAPER, &fonts::Font4, textdatum_t::top_center); }
 void toast(const char* msg) {
   useFontOn(tft, &fonts::Font2, msg, 440);
   int w = tft.textWidth(msg) + 32;
@@ -867,6 +899,12 @@ void showHome() {
     if (pages > 1) add({170, 266, 140, 36}, "MORE", 0, B_MORE, false);
   }
   skyStart();
+  if (dry) {   // laid out only: the move records the greeting and the items
+    recText(homeHead.c_str(), 240, 10, PAPER, &fonts::Font4, textdatum_t::top_center, 470, 3, DEEP, true);
+    recText(homeSub.c_str(), 240, 44, PAPER, &fonts::Font2, textdatum_t::top_center, 470, 2, DEEP, false);
+    for (auto& it : homeItems) { Piece p{}; p.kind = PK_HOME; p.b = Box{it.b.x, it.b.y, it.b.w + 4, it.b.h + 4}; p.s = it.label; p.style = it.style; p.isNew = it.isNew; rec.push_back(p); }
+    return;
+  }
   if (turn) pageTurn(paintHomeStrip); else skyCompose(Rc{0, 0, 480, 320}, 0);
   skyT0 = millis();   // the sky starts moving once it's all there
 }
@@ -900,18 +938,23 @@ void drawCork(int x, int y) {
   tft.fillRect(x + 9, y + 6, 16, 12, PAPER); tft.drawRect(x + 9, y + 6, 16, 12, DEEP); tft.fillRect(x + 16, y + 4, 3, 3, BEAK);
 }
 // a pixel line of 2x2 dots (for the envelope's flap)
-void dotLine(int x0, int y0, int x1, int y1, uint16_t col) {
+void dotLineOn(lgfx::LovyanGFX& g, int x0, int y0, int x1, int y1, uint16_t col) {
   int n = std::max(abs(x1 - x0), abs(y1 - y0)) / 2; if (n < 1) n = 1;
-  for (int i = 0; i <= n; i++) tft.fillRect(x0 + (x1 - x0) * i / n, y0 + (y1 - y0) * i / n, 2, 2, col);
+  for (int i = 0; i <= n; i++) g.fillRect(x0 + (x1 - x0) * i / n, y0 + (y1 - y0) * i / n, 2, 2, col);
+}
+void dotLine(int x0, int y0, int x1, int y1, uint16_t col) { dotLineOn(tft, x0, y0, x1, y1, col); }
+void drawEnvelopeCardOn(lgfx::LovyanGFX& g, const Box& b, const char* name, bool recent, bool lit) {
+  pixFrameOn(g, b.x, b.y, b.w, b.h, lit ? SKY : PAPER);   // thick outline and solid shadow, like the buttons
+  const bool slim = b.h < 50; const int fold = slim ? 10 : std::min(b.h / 2, 28);
+  dotLineOn(g, b.x + 3, b.y + 3, b.x + b.w / 2, b.y + fold, lit ? PAPER : LINEC); dotLineOn(g, b.x + b.w / 2, b.y + fold, b.x + b.w - 5, b.y + 3, lit ? PAPER : LINEC);
+  const int sx = b.x + b.w - 24, sy = b.y + 7;   // the stamp
+  if (recent) { g.fillRect(sx, sy, 16, 18, BEAK); g.drawRect(sx, sy, 16, 18, INK); g.fillRect(sx + 5, sy + 6, 6, 6, PAPER); }
+  else for (int i = 0; i < 16; i += 4) { g.fillRect(sx + i, sy, 2, 1, LINEC); g.fillRect(sx + i, sy + 17, 2, 1, LINEC); g.fillRect(sx, sy + i, 1, 2, LINEC); g.fillRect(sx + 15, sy + i, 1, 2, LINEC); }
+  textFitOn(g, name, b.x + b.w / 2, b.y + b.h - (slim ? 11 : 17), lit ? PAPER : INK, strlen(name) <= 8 ? &fonts::Font4 : &fonts::Font2, textdatum_t::middle_center, 470);
 }
 void drawEnvelopeCard(const Box& b, const char* name, bool recent, bool lit) {
-  pixFrame(b.x, b.y, b.w, b.h, lit ? SKY : PAPER);   // thick outline and solid shadow, like the buttons
-  const bool slim = b.h < 50; const int fold = slim ? 10 : std::min(b.h / 2, 28);
-  dotLine(b.x + 3, b.y + 3, b.x + b.w / 2, b.y + fold, lit ? PAPER : LINEC); dotLine(b.x + b.w / 2, b.y + fold, b.x + b.w - 5, b.y + 3, lit ? PAPER : LINEC);
-  const int sx = b.x + b.w - 24, sy = b.y + 7;   // the stamp
-  if (recent) { tft.fillRect(sx, sy, 16, 18, BEAK); tft.drawRect(sx, sy, 16, 18, INK); tft.fillRect(sx + 5, sy + 6, 6, 6, PAPER); }
-  else for (int i = 0; i < 16; i += 4) { tft.fillRect(sx + i, sy, 2, 1, LINEC); tft.fillRect(sx + i, sy + 17, 2, 1, LINEC); tft.fillRect(sx, sy + i, 1, 2, LINEC); tft.fillRect(sx + 15, sy + i, 1, 2, LINEC); }
-  text(name, b.x + b.w / 2, b.y + b.h - (slim ? 11 : 17), lit ? PAPER : INK, strlen(name) <= 8 ? &fonts::Font4 : &fonts::Font2, textdatum_t::middle_center);
+  if (dry) { Piece p{}; p.kind = PK_ENV; p.b = Box{b.x, b.y, b.w + 4, b.h + 4}; p.s = name; p.recent = recent; rec.push_back(p); return; }
+  drawEnvelopeCardOn(tft, b, name, recent, lit);
 }
 Box pickBox(int i) {
   return PICK_STYLE == 0 ? Box{20 + (i % 3) * 150, 88 + (i / 3) * 90, 140, 86}
@@ -971,10 +1014,11 @@ void startWriting(const std::string& to) {
   skyFree();   // the home sky's pictures (about 50 KB) aren't needed while writing: fills need that memory
   presetTo = to; addrTo = to; pts.clear(); strokes.clear(); t0 = 0; tool = PEN; onBack = true; sideSize[0] = 0; sideSize[1] = 0; sizeIdx = sideSize[1]; screen = WRITE; btns.clear(); pageTurn(paintWriteStrip); liveStart();
 }
+void toHomeMoving();
 void signIn(const std::string& n) {
   me = n; addName(n); page = 0;
   std::string hello = "{\"hello\":\"" + n + "\"}"; toMac(hello);   // the Mac adds a mailbox for them
-  showHome();
+  if (screen == WHO || screen == TYPE) toHomeMoving(); else showHome();
 }
 
 // ---------- sending ----------
@@ -1148,7 +1192,7 @@ void paintMenuSkyOn(lgfx::LovyanGFX& g, const Rc& r, uint32_t ms, int ox, int oy
 }
 void paintMenuSky(const Rc& r, uint32_t ms) { paintMenuSkyOn(tft, r, ms, 0, 0); }
 uint32_t menuSkyMs = 0;
-void plainSky() { menuKeep.clear(); menuSkyMs = millis(); paintMenuSky(Rc{0, 0, 480, 320}, menuSkyMs); }
+void plainSky() { menuKeep.clear(); if (dry) return; menuSkyMs = millis(); paintMenuSky(Rc{0, 0, 480, 320}, menuSkyMs); }
 // r minus k, as up to 4 rectangles
 int rcMinus(const Rc& r, const Rc& k, Rc* out) {
   int x0 = std::max(r.x, k.x), y0 = std::max(r.y, k.y), x1 = std::min(r.x + r.w, k.x + k.w), y1 = std::min(r.y + r.h, k.y + k.h);
@@ -1237,6 +1281,12 @@ void titleTick() {
   if (titleWordsOn(a) != titleWordsOn(b)) titleCompose(TITLE_WORDS, b);
   tft.endWrite();
 }
+void homeItemOn(lgfx::LovyanGFX& g, const std::string& label, uint8_t style, bool isNew, int x, int y, int w, int h) {
+  g.fillRect(x + 4, y + 4, w, h, INK); g.fillRect(x, y, w, h, style ? BEAK : PAPER);
+  for (int i = 0; i < 3; i++) g.drawRect(x + i, y + i, w - 2 * i, h - 2 * i, INK);
+  textOn(g, label.c_str(), x + w / 2, y + h / 2 + 1, INK, style ? &fonts::Font4 : &fonts::Font2, textdatum_t::middle_center);
+  if (isNew) { g.fillRect(x + w - 50, y + 9, 40, 20, BEAK); g.drawRect(x + w - 50, y + 9, 40, 20, INK); textOn(g, "NEW", x + w - 30, y + 20, INK, &fonts::Font0, textdatum_t::middle_center); }
+}
 // Paints the part of the sky scene at (ox, oy, w, h) into g, with that corner at g's (0, 0).
 void paintSky(lgfx::LovyanGFX& g, int ox, int oy, int w, int h, float t) {
   const Rc R{ox, oy, w, h};
@@ -1273,11 +1323,7 @@ void paintSky(lgfx::LovyanGFX& g, int ox, int oy, int w, int h, float t) {
   }
   for (auto& it : homeItems) {
     const Box& b = it.b; if (!meets(R, b.x, b.y, b.w + 3, b.h + 3)) continue;
-    int x = b.x - ox, y = b.y - oy;
-    g.fillRect(x + 4, y + 4, b.w, b.h, INK); g.fillRect(x, y, b.w, b.h, it.style ? BEAK : PAPER);
-    for (int i = 0; i < 3; i++) g.drawRect(x + i, y + i, b.w - 2 * i, b.h - 2 * i, INK);
-    textOn(g, it.label.c_str(), x + b.w / 2, y + b.h / 2 + 1, INK, it.style ? &fonts::Font4 : &fonts::Font2, textdatum_t::middle_center);
-    if (it.isNew) { g.fillRect(x + b.w - 50, y + 9, 40, 20, BEAK); g.drawRect(x + b.w - 50, y + 9, 40, 20, INK); textOn(g, "NEW", x + b.w - 30, y + 20, INK, &fonts::Font0, textdatum_t::middle_center); }
+    homeItemOn(g, it.label, it.style, it.isNew, b.x - ox, b.y - oy, b.w, b.h);
   }
 }
 // rebuilds one rectangle of the home screen, piece by piece through the canvas
@@ -1718,6 +1764,176 @@ void offerErase() {
 }
 
 // ---------- setup and loop ----------
+
+// ---------- the screen-to-screen moves ----------
+// Three moves, like a handheld's menus: TITLE -> WHO (the logo lifts away, the names drop in), WHO/TYPE -> HOME
+// (the name you tapped rises into the greeting bar, the rest slide off, your postcards drop in) and HOME -> WHO IS IT
+// FOR? (WRITE TO... rises into the heading bar, the envelopes drop in). Old boxes leave one after another (up off the
+// top for headings, off the nearest side for the rest), the new ones drop in from below with a little bounce.
+// Each frame only the rectangles that changed are rebuilt, off screen in strips (sky, then every box over it), and
+// pushed, so nothing flickers. Taps are ignored while a move plays (about a second).
+uint8_t trBg = 0; float trHomeT = 0; uint32_t trMs = 0;   // the sky behind: 0 menu sky (clouds at trMs), 1 home sky at time trHomeT
+float trEase(uint8_t e, float k) {
+  k = std::max(0.0f, std::min(1.0f, k));
+  if (e == 1) return k * k * k;
+  if (e == 2) return 1 - (1 - k) * (1 - k) * (1 - k);
+  if (e == 3) { const float s2 = 1.4f; float u = k - 1; return u * u * ((s2 + 1) * u + s2) + 1; }
+  return k;
+}
+bool animBox(const Anim& a, float t, Box& out) {
+  if (t < a.tShow || t >= a.tHide) return false;
+  float k = a.dur > 0 ? trEase(a.ease, (t - a.t0) / a.dur) : (t >= a.t0 ? 1 : 0);
+  out = Box{(int)lroundf(a.from.x + (a.to.x - a.from.x) * k), (int)lroundf(a.from.y + (a.to.y - a.from.y) * k),
+            (int)lroundf(a.from.w + (a.to.w - a.from.w) * k), (int)lroundf(a.from.h + (a.to.h - a.from.h) * k)};
+  if (a.press && t < a.t0) { out.x += 3; out.y += 3; }
+  return true;
+}
+void drawPieceOn(lgfx::LovyanGFX& g, const Piece& p, const Box& b, int ox, int oy) {
+  const int x = b.x - ox, y = b.y - oy;
+  switch (p.kind) {
+    case PK_TEXT:
+      if (p.sh) textFitOn(g, p.s.c_str(), x + p.ax + p.sh, y + p.ay + p.sh, p.col2, p.font, (textdatum_t)p.datum, p.maxW);
+      textFitOn(g, p.s.c_str(), x + p.ax, y + p.ay, p.col, p.font, (textdatum_t)p.datum, p.maxW); break;
+    case PK_FRAME: case PK_BAR: pixFrameOn(g, x, y, b.w - 4, b.h - 4, p.col); break;
+    case PK_BTN: buttonOn(g, Box{x, y, b.w - 4, b.h - 4}, p.s.c_str(), p.primary); break;
+    case PK_ENV: drawEnvelopeCardOn(g, Box{x, y, b.w - 4, b.h - 4}, p.s.c_str(), p.recent, false); break;
+    case PK_HOME: homeItemOn(g, p.s, p.style, p.isNew, x, y, b.w - 4, b.h - 4); break;
+    case PK_LOGO:
+      if (!logoColOk) { for (int i = 0; i < LOGO_NCOL; i++) logoCol[i] = tft.color565(LOGO_RGB[i][0], LOGO_RGB[i][1], LOGO_RGB[i][2]); logoColOk = true; }
+      for (int row = 0; row < LOGO_H; row++) { int yy = y + row * 2; if (yy + 2 <= 0 || yy >= g.height()) continue;
+        for (int k = LOGO_ROW[row]; k < LOGO_ROW[row + 1]; k++) g.fillRect(x + LOGO_RUN[k][0] * 2, yy, LOGO_RUN[k][1] * 2, 2, logoCol[LOGO_RUN[k][2]]); }
+      break;
+    case PK_TENV: { int k = p.style;
+      for (int yy = 0; yy < TENV_H[k]; yy++) for (int xx = 0; xx < TENV_W[k]; xx++) { char c = TENV[k][yy][xx]; if (c == '.') continue;
+        g.fillRect(x + xx * 2, y + yy * 2, 2, 2, c == 'o' ? INK : c == 'l' ? LINEC : PAPER); } } break;
+  }
+}
+void trCompose(const Rc& r0, const std::vector<Anim>& A, float t) {
+  Rc r{std::max(0, r0.x), std::max(0, r0.y), 0, 0}; r.w = std::min(480, r0.x + r0.w) - r.x; r.h = std::min(320, r0.y + r0.h) - r.y;
+  if (r.w <= 0 || r.h <= 0) return;
+  for (int sy = r.y; sy < r.y + r.h; sy += 24) {
+    const Rc st{r.x, sy, r.w, std::min(24, r.y + r.h - sy)};
+    tcan.setColorDepth(16);
+    if (!tcan.createSprite(st.w, st.h)) {   // no memory for the strip: draw straight onto the screen
+      if (trBg == 1) { tft.setClipRect(st.x, st.y, st.w, st.h); paintSky(tft, 0, 0, 480, 320, trHomeT); tft.clearClipRect(); } else paintMenuSky(st, trMs);
+      continue;
+    }
+    if (trBg == 1) { tcan.setClipRect(0, 0, st.w, st.h); paintSky(tcan, st.x, st.y, st.w, st.h, trHomeT); tcan.clearClipRect(); }
+    else paintMenuSkyOn(tcan, st, trMs, st.x, st.y);
+    for (auto& a : A) { Box b; if (!animBox(a, t, b)) continue;
+      if (b.x >= st.x + st.w || b.x + b.w <= st.x || b.y >= st.y + st.h || b.y + b.h <= st.y) continue;
+      drawPieceOn(tcan, a.p, b, st.x, st.y); }
+    tcan.pushSprite(st.x, st.y); tft.waitDMA(); tcan.deleteSprite();
+  }
+}
+// plays the move: olds leave (hero = the tapped one, -1 for none, becomes the new heading's bar), news arrive
+void playMove(std::vector<Piece> olds, int hero, std::vector<Piece> news, uint8_t bgOld, uint8_t bgNew) {
+  std::vector<Anim> A; const float INF = 1e9f;
+  const Box BAR{20, 4, 444, 36};
+  float exitEnd = 0; int n = 0;
+  for (int i = 0; i < (int)olds.size(); i++) {
+    const Piece& p = olds[i]; Anim a{p, p.b, p.b, 0, 0, 0, INF, 1, false};
+    if (i == hero) {   // pressed, then it becomes a bar that rises to the top
+      a.tHide = .12f; a.press = true; a.t0 = .12f; A.push_back(a);
+      Anim bar{p, Box{p.b.x + 3, p.b.y + 3, p.b.w, p.b.h}, BAR, .12f, .30f, .12f, INF, 2, false};
+      bar.p.kind = PK_BAR; bar.p.col = p.kind == PK_HOME ? (p.style ? BEAK : PAPER) : p.kind == PK_BTN ? (p.primary ? SKY : PAPER) : PAPER;
+      A.push_back(bar); exitEnd = std::max(exitEnd, .42f); continue;
+    }
+    if (p.kind == PK_TENV) { a.tHide = 0; A.push_back(a); continue; }   // the little envelopes simply go
+    const bool top = p.b.y < 62;
+    a.t0 = .08f + n * .035f; a.dur = .26f; n++;
+    if (top) a.to.y = -p.b.h - 8; else if (p.b.x + p.b.w / 2 < 240) a.to.x = -p.b.w - 8; else a.to.x = 488;
+    a.tHide = a.t0 + a.dur; exitEnd = std::max(exitEnd, a.tHide); A.push_back(a);
+  }
+  const float tBg = exitEnd, tIn = tBg + .04f; float total = tIn;
+  if (hero >= 0) for (auto& a : A) if (a.p.kind == PK_BAR) a.tHide = tIn;   // the bar turns into the heading
+  // the new screen: in order from the top, left to right
+  std::vector<int> order(news.size()); for (int i = 0; i < (int)news.size(); i++) order[i] = i;
+  std::stable_sort(order.begin(), order.end(), [&](int a, int b) { return news[a].b.y / 20 != news[b].b.y / 20 ? news[a].b.y < news[b].b.y : news[a].b.x < news[b].b.x; });
+  int m = 0;
+  for (int oi : order) {
+    const Piece& p = news[oi]; Anim a{p, p.b, p.b, tIn, 0, tIn, INF, 2, false};
+    if (p.head && hero >= 0) { A.push_back(a); continue; }   // appears in the bar's place
+    const bool top = p.b.y < 62;
+    a.t0 = a.tShow = tIn + m * .055f; m++;
+    if (top) { a.from.y = -p.b.h - 8; a.dur = .26f; a.ease = 2; } else { a.from.y = 330; a.dur = .34f; a.ease = 3; }
+    total = std::max(total, a.t0 + a.dur); A.push_back(a);
+  }
+  total += .02f;
+  // play it
+  std::vector<Box> prev(A.size()); std::vector<bool> was(A.size(), false);
+  for (size_t i = 0; i < A.size(); i++) { was[i] = A[i].tShow <= 0; prev[i] = A[i].from; }   // what's on the screen now: the old screen, unmoved
+  trBg = bgOld; bool switched = bgOld == bgNew;
+  const uint32_t start = millis(); uint32_t next = start;
+  for (;;) {
+    float t = (millis() - start) / 1000.0f; const bool last = t >= total; if (last) t = total;
+    tft.startWrite();
+    if (!switched && t >= tBg) {   // the other sky: rebuilt top to bottom in one sweep
+      switched = true; trBg = bgNew; trCompose(Rc{0, 0, 480, 320}, A, t);
+      for (size_t i = 0; i < A.size(); i++) was[i] = animBox(A[i], t, prev[i]);
+    }
+    for (size_t i = 0; i < A.size(); i++) {
+      Box b; bool vis = animBox(A[i], t, b);
+      if (vis == was[i] && (!vis || (b.x == prev[i].x && b.y == prev[i].y && b.w == prev[i].w && b.h == prev[i].h))) continue;
+      Rc r0{prev[i].x, prev[i].y, prev[i].w, prev[i].h}, r1{b.x, b.y, b.w, b.h};
+      if (was[i] && vis && meets(r0, r1.x - 40, r1.y - 40, r1.w + 80, r1.h + 80)) trCompose(unite(r0, r1), A, t);
+      else { if (was[i]) trCompose(r0, A, t); if (vis) trCompose(r1, A, t); }
+      was[i] = vis; if (vis) prev[i] = b;
+    }
+    tft.endWrite();
+    if (last) break;
+    next += 16; while ((int32_t)(millis() - next) < 0) delay(1);
+  }
+  while (touched()) delay(10);
+}
+std::vector<Piece> layoutDry(void (*fn)()) { rec.clear(); dry = true; fn(); dry = false; std::vector<Piece> r = rec; rec.clear(); return r; }
+int findHero(const std::vector<Piece>& olds) {
+  if (!tapValid) return -1;
+  for (int i = 0; i < (int)olds.size(); i++) { const Piece& p = olds[i];
+    if ((p.kind == PK_BTN || p.kind == PK_HOME || p.kind == PK_ENV) && p.b.x == tapBox.x && p.b.y == tapBox.y) return i; }
+  return -1;
+}
+std::vector<Piece> homeNow() {   // the home screen as it is now, as pieces
+  std::vector<Piece> r; rec.clear();
+  recText(homeHead.c_str(), 240, 10, PAPER, &fonts::Font4, textdatum_t::top_center, 470, 3, DEEP, true);
+  recText(homeSub.c_str(), 240, 44, PAPER, &fonts::Font2, textdatum_t::top_center, 470, 2, DEEP, false);
+  r = rec; rec.clear();
+  for (auto& it : homeItems) { Piece p{}; p.kind = PK_HOME; p.b = Box{it.b.x, it.b.y, it.b.w + 4, it.b.h + 4}; p.s = it.label; p.style = it.style; p.isNew = it.isNew; r.push_back(p); }
+  return r;
+}
+// TITLE -> WHO
+void titleToWho() {
+  std::vector<Piece> olds;
+  const float t = titleT(titleLast);
+  { Piece p{}; p.kind = PK_LOGO; p.b = Box{TL_X, TL_Y + titleBob(t), LOGO_W * 2, LOGO_H * 2}; olds.push_back(p); }
+  if (titleWordsOn(titleLast)) { rec.clear(); recText("TAP TO START", 240, 259, PAPER, &fonts::Font2, textdatum_t::top_center, 470, 3, DEEP, false); olds.push_back(rec[0]); rec.clear(); }
+  for (int i = 0; i < 7; i++) { int k; Rc e = titleEnvRect(i, t, &k); Piece p{}; p.kind = PK_TENV; p.style = k; p.b = Box{e.x, e.y, e.w, e.h}; olds.push_back(p); }
+  menuSkyMs = titleLast; trMs = menuSkyMs;
+  std::vector<Piece> news = layoutDry(drawWho);
+  tapValid = false; playMove(olds, -1, news, 0, 0);
+}
+// WHO or TYPE -> HOME (after signing in)
+void showWhoDry() { if (screen == TYPE) drawType(); else drawWho(); }
+void toHomeMoving() {
+  trMs = menuSkyMs;
+  std::vector<Piece> olds = layoutDry(showWhoDry); int hero = findHero(olds);
+  std::vector<Piece> news = layoutDry(showHome);   // also lays out the home screen (homeItems, greeting) and makes its sky
+  std::vector<HomeItem> keep = homeItems; std::string kh = homeHead, ks = homeSub;
+  homeItems.clear(); homeHead.clear(); homeSub.clear(); trHomeT = 0;   // the home sky behind the move, without its words
+  playMove(olds, hero, news, 0, 1);
+  homeItems = keep; homeHead = kh; homeSub = ks;
+  skyStart(); skyT0 = millis();   // the sky starts moving from where the move left it
+}
+// HOME -> WHO IS IT FOR?
+void homeToPick() {
+  std::vector<Piece> olds = homeNow(); int hero = findHero(olds);
+  trHomeT = skyLast > skyT0 ? (skyLast - skyT0) / 1000.0f : 0; birdAt(trHomeT);
+  homeItems.clear(); homeHead.clear(); homeSub.clear();
+  std::vector<Piece> news = layoutDry(drawPick);
+  menuSkyMs = millis(); trMs = menuSkyMs;
+  playMove(olds, hero, news, 1, 0);
+}
+
 void setup() {
   Serial.begin(SERIAL_BAUD);
   tft.init(); tft.setRotation(1); tft.setBrightness(255);
@@ -1764,7 +1980,7 @@ void handleButton(int id) {
       signIn(n);
     }
   } else if (screen == HOME) {
-    if (id == B_WRITE) { page = 0; showPick(); }
+    if (id == B_WRITE) { page = 0; homeToPick(); }
     else if (id == B_NOTYOU) { me.clear(); page = 0; showWho(); }
     else if (id == B_MORE) { page++; showHome(); }
     else if (id >= B_LETTER) showRead(id - B_LETTER);
@@ -1852,7 +2068,7 @@ void loop() {
 
   bool t = tft.getTouch(&x, &y);
   if (screen == TITLE) {   // any tap goes on to "Who are you?"
-    if (t && !wasTouch) { while (touched()) delay(10); wasTouch = false; showWho(); return; }
+    if (t && !wasTouch) { while (touched()) delay(10); wasTouch = false; titleToWho(); return; }
     if (!t) titleTick();
     wasTouch = t; delay(8); return;
   }
@@ -1861,7 +2077,7 @@ void loop() {
     foldTick(t, x, y); wasTouch = t; delay(8); return;
   }
   if (screen != WRITE) {
-    if (t && !wasTouch) for (size_t i = 0; i < btns.size(); i++) if (btns[i].first.hit(x, y)) { int id = btns[i].second; handleButton(id); break; }
+    if (t && !wasTouch) for (size_t i = 0; i < btns.size(); i++) if (btns[i].first.hit(x, y)) { int id = btns[i].second; tapBox = btns[i].first; tapValid = true; handleButton(id); tapValid = false; break; }
     if (screen == HOME && !t) homeSkyTick();   // the bird flies about while it waits
     else if ((screen == WHO || screen == TYPE || screen == TOPICK) && !t) menuSkyTick();   // the clouds drift behind the menus
     wasTouch = t; delay(8); return;
