@@ -72,7 +72,7 @@ public:
 LGFX tft;
 lgfx::LGFX_Sprite canvas(&tft);   // a piece of the screen, built off screen
 lgfx::LGFX_Sprite tcan(&tft);     // a strip of the screen, built off screen, for the screen-to-screen moves
-lgfx::LGFX_Sprite birdSpr[4];      // wings up, wings down, and both mirrored (for the home sky)
+bool birdSprOk = false; lgfx::LGFX_Sprite birdSpr[4];      // wings up, wings down, and both mirrored (for the home sky)
 Preferences prefs;
 
 // ---------- colors ----------
@@ -120,7 +120,7 @@ enum : uint8_t { PK_TEXT, PK_FRAME, PK_BTN, PK_ENV, PK_HOME, PK_LOGO, PK_TENV, P
 struct Piece { uint8_t kind; Box b; std::string s; uint16_t col, col2; const lgfx::IFont* font; uint8_t datum; int maxW, ax, ay, sh; bool primary, recent, isNew, head; uint8_t style; };
 struct Anim { Piece p; Box from, to; float t0, dur, tShow, tHide; uint8_t ease; bool press; };   // one piece's move
 bool dry = false; bool recMute = false; std::vector<Piece> rec;
-const int STRIP_W = 480, STRIP_H = 32; bool tcanOk = false;   // the strip buffer: one fixed size, made once and kept (sizes that change every frame would chop the memory up until a big letter no longer fits)
+const int STRIP_W = 480, STRIP_H = 16; bool tcanOk = false;   // the strip buffer: one fixed size, made once and kept (sizes that change every frame would chop the memory up until a big letter no longer fits)
 Box tapBox{0, 0, 0, 0}; bool tapValid = false;   // the button just tapped (it can become the next screen's heading)
 struct SkyCloud { float x0; int y; float s; float v; int drawnX; };
 SkyCloud skyClouds[4] = {{0, 100, 1.6f, 9, -999}, {200, 210, 2.2f, 14, -999}, {380, 280, 1.4f, 11, -999}, {90, 150, 1.2f, 7, -999}};
@@ -1306,9 +1306,17 @@ void paintSky(lgfx::LovyanGFX& g, int ox, int oy, int w, int h, float t) {
   Rc br = birdRect();
   if (meets(R, br.x, br.y, br.w, br.h)) {
     bool mirror = !bn.right; if (bn.sq < 0) mirror = !mirror;
+    if (!birdSprOk) {   // no sprites: the plain bird, unrotated, a block per pixel
+      uint16_t (&gr)[42][48] = bn.up ? birdUp : birdDown; const float sx = BIRD_S / 2.0f * std::max(.2f, fabsf(bn.sq)), sy = BIRD_S / 2.0f;
+      const int cx = lroundf(bn.x) - ox, cy = lroundf(bn.y) - oy;
+      for (int r = 0; r < 42; r++) { int y0 = cy + (int)lroundf((r - 21) * sy), y1 = cy + (int)lroundf((r - 20) * sy); if (y1 <= y0) continue;
+        for (int c = 0; c < 48; c++) { uint16_t col = gr[r][mirror ? 47 - c : c]; if (col == CLEAR_PX) continue;
+          int x0 = cx + (int)lroundf((c - 24) * sx), x1 = cx + (int)lroundf((c - 23) * sx); if (x1 > x0) g.fillRect(x0, y0, x1 - x0, y1 - y0, col); } }
+    } else {
     lgfx::LGFX_Sprite& sp = birdSpr[(bn.up ? 0 : 1) + (mirror ? 2 : 0)];
     sp.pushRotateZoom(&g, (float)(lroundf(bn.x) - ox), (float)(lroundf(bn.y) - oy),   // whole pixels, so every piece of the screen agrees
                      birdAngle(), BIRD_S / 2.0f * std::max(.2f, fabsf(bn.sq)), BIRD_S / 2.0f, CLEAR_PX);   // the new bird has twice the pixels
+    }
     if (bn.bubble) {   // a thought bubble: an empty postcard, and dots that tick while it waits
       int ax = (int)bn.x + 44 - ox, ay = (int)bn.y - 28 - oy, bx = ax + 18, by = ay - 50;
       g.fillCircle(ax, ay, 3, PAPER); g.drawCircle(ax, ay, 3, DEEP); g.fillCircle(ax + 10, ay - 10, 5, PAPER); g.drawCircle(ax + 10, ay - 10, 5, DEEP);
@@ -1347,9 +1355,13 @@ void makeSky() {
   const char* hex[5] = {"2F86EB", "3A8DEC", "4896EE", "57A0F0", "69ABF2"};
   for (int i = 0; i < 5; i++) { long v = strtol(hex[i], nullptr, 16); BAND[i] = tft.color565((v >> 16) & 255, (v >> 8) & 255, v & 255); }
   STREAK = tft.color565(0xA9, 0xCC, 0xF5);
-  canvas.setColorDepth(16); canvasOk = SKY_CANVAS && canvas.createSprite(160, 112) != nullptr;   // about 35 KB; without it the sky still shows, just with less motion
-  for (int i = 0; i < 4; i++) {
-    birdSpr[i].setColorDepth(16); birdSpr[i].createSprite(48, 42); birdSpr[i].fillScreen(CLEAR_PX);
+  birdSprOk = true;
+  for (int i = 0; i < 4; i++) { birdSpr[i].setColorDepth(16); if (!birdSpr[i].createSprite(48, 42)) birdSprOk = false; }
+  if (!birdSprOk) for (int i = 0; i < 4; i++) birdSpr[i].deleteSprite();   // short of memory: the bird is drawn pixel by pixel instead (never into a missing sprite)
+  canvas.setColorDepth(16); canvasOk = SKY_CANVAS && canvas.createSprite(160, 112) != nullptr;   // about 35 KB, made last (the strip and the birds matter more); without it the sky still shows, just with less motion
+  Serial.printf("LOG home sky: canvas %s, bird sprites %s, strip %s, heap free %u, largest block %u\n", canvasOk ? "ok" : "no", birdSprOk ? "ok" : "no", tcanOk ? "ok" : "no", (unsigned)ESP.getFreeHeap(), (unsigned)ESP.getMaxAllocHeap());
+  for (int i = 0; i < 4 && birdSprOk; i++) {
+    birdSpr[i].fillScreen(CLEAR_PX);
     const char** rows = (i % 2 == 0) ? BIRD_UP : BIRD_DOWN;
     for (int y = 0; y < 42; y++) for (int x = 0; x < 48; x++) { uint16_t c = birdColor(rows[y][i >= 2 ? 47 - x : x]); if (c != CLEAR_PX) birdSpr[i].drawPixel(x, y, c); }
     birdSpr[i].setPivot(24, 21);
