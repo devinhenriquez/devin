@@ -75,6 +75,13 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--beak);outline-o
 /* ---------- app ---------- */
 header{max-width:1200px;margin:0 auto 18px;display:flex;align-items:center;gap:12px;flex-wrap:wrap}
 #logo{width:40px;height:36px}
+/* the logo (the title's lettering on one line) on a little sky banner, framed like the board's buttons */
+#brand{display:flex;padding:8px 14px;background:var(--sky);border:3px solid var(--ink);box-shadow:4px 4px 0 var(--ink);cursor:pointer}
+#brand img{display:block;width:338px;height:auto;image-rendering:pixelated}
+#brand:active{transform:translate(4px,4px);box-shadow:0 0 0 var(--ink)}
+#brand:focus-visible{outline:3px solid var(--beak);outline-offset:3px}
+@media (max-width:560px){#brand img{width:169px}}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 header h1{font-family:var(--display);font-weight:700;font-size:22px;margin:0;color:var(--sky);text-shadow:2px 2px 0 var(--line)}
 header .sub{font-size:14px;color:var(--deep);opacity:.75;flex:1;min-width:12rem}
 .pill{font-size:12px;color:var(--sky);background:var(--paper);border:2px solid var(--sky);padding:6px 12px}
@@ -394,8 +401,9 @@ body.present .envunder{width:16%;left:9%;top:58%}
 </div>
 
 <header>
-  <canvas id="logo" width="48" height="42" title="Play the start-up again"></canvas>
-  <h1>Bluebird Post</h1>
+  <canvas id="logo" width="48" height="42" hidden></canvas>
+  <button id="brand" type="button" title="Play the start-up again"><img src="data:image/png;base64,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" alt="" width="169" height="25"></button>
+  <h1 class="sr">Bluebird Post</h1>
   <span style="flex:1"></span>
   <button class="pill" id="presentBtn">PRESENTATION MODE</button>
   <button class="pill" id="connect">CONNECT DEVICE</button>
@@ -2308,7 +2316,7 @@ function boot(){
     if (t >= END) finish(); else requestAnimationFrame(f);
   })();
 }
-$('logo').onclick = () => { audio(); boot(); };
+$('brand').onclick = () => { audio(); boot(); };
 addEventListener('pointerdown', () => { if (ac && ac.state === 'suspended') ac.resume().catch(() => {}); }, true);
 audio();   // sound starts if the browser allows it; the chime plays on replays either way
 loadShelf(); renderShelf(); loadNames(); for (const l of shelf){ addName(l.from); if (l.to && l.to !== '*') addName(l.to); } renderWall();

@@ -26,6 +26,7 @@
 
 #include <LovyanGFX.hpp>
 #include "silkfont.h"   // Silkscreen, the Mac page's pixel font, for the board's words
+#include "bluelogo.h"   // the Bluebird Post logo and the tiny envelopes, for the start-up title screen
 #include <WiFi.h>
 #include <esp_now.h>
 #include <esp_wifi.h>
@@ -127,7 +128,7 @@ uint32_t t0 = 0; bool drawing = false, wasTouch = false;
 
 // ---------- people and mail ----------
 // The star (★, drawn by "*" in the board font) marks only the person signed in right now ("Hi, Name*"); other names have none.
-enum Screen : uint8_t { WHO, TYPE, HOME, WRITE, TOPICK, READ, FOLD };
+enum Screen : uint8_t { WHO, TYPE, HOME, WRITE, TOPICK, READ, FOLD, TITLE };
 Screen screen = WHO;
 std::vector<std::string> names;     // everyone who has signed in or been written to
 std::string me;                     // who is using the device right now
@@ -1132,18 +1133,20 @@ void textOn(lgfx::LovyanGFX& g, const char* s, int x, int y, uint16_t col, const
 // the buttons or the words (menuKeep), so the clouds pass behind them without anything being redrawn.
 int menuCloudX(const MenuCloud& c, uint32_t ms) { long x = ((long)c.x0 - (long)(ms / 120) * 1) % 620; if (x < 0) x += 620; return (int)x - 70; }   // 1 px per step, right to left
 Rc menuCloudRect(const MenuCloud& c, int x) { return Rc{x - c.s * 7 / 10 - 1, c.y - c.s * 12 / 10 - 1, c.s * 36 / 10 + 3, c.s * 23 / 10 + 4}; }
-void paintMenuSky(const Rc& r, uint32_t ms) {   // bands and clouds, clipped to r
+// bands and clouds, clipped to r (screen coordinates), drawn into g with the screen's (ox, oy) at g's (0, 0)
+void paintMenuSkyOn(lgfx::LovyanGFX& g, const Rc& r, uint32_t ms, int ox, int oy) {
   if (!menuBandOk){ const char* hex[5] = {"2F86EB", "3A8DEC", "4896EE", "57A0F0", "69ABF2"};
     for (int i = 0; i < 5; i++){ long v = strtol(hex[i], nullptr, 16); menuBand[i] = tft.color565((v >> 16) & 255, (v >> 8) & 255, v & 255); } menuBandOk = true; }
-  tft.setClipRect(r.x, r.y, r.w, r.h);
-  for (int i = 0; i < 5; i++) if (i * 64 < r.y + r.h && i * 64 + 64 > r.y) tft.fillRect(r.x, std::max(r.y, i * 64), r.w, std::min(r.y + r.h, i * 64 + 64) - std::max(r.y, i * 64), menuBand[i]);
+  g.setClipRect(r.x - ox, r.y - oy, r.w, r.h);
+  for (int i = 0; i < 5; i++) if (i * 64 < r.y + r.h && i * 64 + 64 > r.y) g.fillRect(r.x - ox, std::max(r.y, i * 64) - oy, r.w, std::min(r.y + r.h, i * 64 + 64) - std::max(r.y, i * 64), menuBand[i]);
   const int bl[4][3] = {{0, 0, 7}, {8, -3, 9}, {17, 0, 7}, {9, 2, 7}};
   for (auto& c : MENU_CLOUDS) { int x = menuCloudX(c, ms); Rc cr = menuCloudRect(c, x);
     if (cr.x >= r.x + r.w || cr.x + cr.w <= r.x || cr.y >= r.y + r.h || cr.y + cr.h <= r.y) continue;
     for (int pass = 0; pass < 2; pass++) for (auto& b : bl)
-      tft.fillCircle(x + b[0] * c.s / 10, c.y + b[1] * c.s / 10 + (pass ? 0 : 2), b[2] * c.s / 10, pass ? PAPER : LINEC); }
-  tft.clearClipRect();
+      g.fillCircle(x + b[0] * c.s / 10 - ox, c.y + b[1] * c.s / 10 + (pass ? 0 : 2) - oy, b[2] * c.s / 10, pass ? PAPER : LINEC); }
+  g.clearClipRect();
 }
+void paintMenuSky(const Rc& r, uint32_t ms) { paintMenuSkyOn(tft, r, ms, 0, 0); }
 uint32_t menuSkyMs = 0;
 void plainSky() { menuKeep.clear(); menuSkyMs = millis(); paintMenuSky(Rc{0, 0, 480, 320}, menuSkyMs); }
 // r minus k, as up to 4 rectangles
@@ -1170,6 +1173,68 @@ void menuSkyTick() {
     for (auto& k : keep) { next.clear(); for (auto& p : parts) { Rc o[4]; int n = rcMinus(p, k, o); for (int i = 0; i < n; i++) next.push_back(o[i]); } parts.swap(next); }
     for (auto& p : parts) if (p.w > 0 && p.h > 0) paintMenuSky(p, now);
   }
+  tft.endWrite();
+}
+// ----- the start-up title screen: the Mac's title (logo 5) on the menu sky, until a tap -----
+// The logo (bluelogo.h) at 2x bobs a pixel step every second, a few tiny envelopes drift up behind it, the clouds
+// drift as on the menu screens and TAP TO START blinks. Each change is composed off screen in strips of the
+// canvas sprite (sky, clouds, envelopes, logo, words) and pushed, so nothing flickers; only what moved is redrawn.
+const int TL_X = (480 - LOGO_W * 2) / 2, TL_Y = 32;
+struct TitleEnv { int16_t x0; float ph0, ph, sp; };
+const TitleEnv TITLE_ENV[7] = {{110, .05f, 1.2f, 1.1f}, {360, .21f, 4.0f, .8f}, {190, .38f, 2.5f, 1.25f}, {300, .52f, .4f, .95f},
+                              {80, .66f, 5.1f, .75f}, {240, .81f, 3.3f, 1.05f}, {390, .93f, 1.9f, .9f}};
+const Rc TITLE_WORDS{100, 256, 280, 30};
+uint32_t titleT0 = 0, titleLast = 0; uint16_t logoCol[8]; bool logoColOk = false;
+float titleT(uint32_t ms) { return (float)((ms - titleT0) * 12 / 1000) / 12.0f; }   // whole 1/12 s steps, like the Mac
+int titleBob(float t) { float s = sinf(PI * t); return s > .3f ? -2 : s < -.3f ? 2 : 0; }
+bool titleWordsOn(uint32_t ms) { return ((ms - titleT0) / 500) % 2 == 0; }
+Rc titleEnvRect(int i, float t, int* v) {
+  const TitleEnv& e = TITLE_ENV[i]; float u = fmodf(t / 4 + e.ph0, 1.0f);
+  int x = (int)(e.x0 + u * 120 * e.sp + sinf(u * 6 + e.ph) * 10) & ~1, y = (int)(300 - u * 330) & ~1;
+  int k = ((int)(t * 8 + e.ph * 3)) % 3; if (v) *v = k;
+  return Rc{x, y, TENV_W[k] * 2, TENV_H[k] * 2};
+}
+Rc titleLogoRect() { return Rc{TL_X, TL_Y - 2, LOGO_W * 2, LOGO_H * 2 + 4}; }
+void titleCompose(const Rc& r0, uint32_t ms) {
+  Rc r{std::max(0, r0.x), std::max(0, r0.y), 0, 0}; r.w = std::min(480, r0.x + r0.w) - r.x; r.h = std::min(320, r0.y + r0.h) - r.y;
+  if (r.w <= 0 || r.h <= 0) return;
+  if (!logoColOk) { for (int i = 0; i < LOGO_NCOL; i++) logoCol[i] = tft.color565(LOGO_RGB[i][0], LOGO_RGB[i][1], LOGO_RGB[i][2]); logoColOk = true; }
+  const float t = titleT(ms); const int bob = titleBob(t); const bool words = titleWordsOn(ms);
+  for (int sy = r.y; sy < r.y + r.h; sy += 24) {
+    const Rc st{r.x, sy, r.w, std::min(24, r.y + r.h - sy)};
+    canvas.setColorDepth(16); if (!canvas.createSprite(st.w, st.h)) { paintMenuSky(st, ms); continue; }
+    paintMenuSkyOn(canvas, st, ms, st.x, st.y);
+    for (int i = 0; i < 7; i++) { int k; Rc e = titleEnvRect(i, t, &k);
+      if (e.x >= st.x + st.w || e.x + e.w <= st.x || e.y >= st.y + st.h || e.y + e.h <= st.y) continue;
+      for (int yy = 0; yy < TENV_H[k]; yy++) for (int xx = 0; xx < TENV_W[k]; xx++) { char c = TENV[k][yy][xx]; if (c == '.') continue;
+        canvas.fillRect(e.x + xx * 2 - st.x, e.y + yy * 2 - st.y, 2, 2, c == 'o' ? INK : c == 'l' ? LINEC : PAPER); } }
+    const int ly = TL_Y + bob;
+    int r0w = std::max(0, (st.y - ly) / 2), r1w = std::min(LOGO_H, (st.y + st.h - ly + 1) / 2 + 1);
+    for (int row = r0w; row < r1w; row++) for (int k = LOGO_ROW[row]; k < LOGO_ROW[row + 1]; k++)
+      canvas.fillRect(TL_X + LOGO_RUN[k][0] * 2 - st.x, ly + row * 2 - st.y, LOGO_RUN[k][1] * 2, 2, logoCol[LOGO_RUN[k][2]]);
+    if (words && sy < TITLE_WORDS.y + TITLE_WORDS.h && sy + st.h > TITLE_WORDS.y) {
+      textOn(canvas, "TAP TO START", 243 - st.x, 262 - st.y, DEEP, &fonts::Font2, textdatum_t::top_center);
+      textOn(canvas, "TAP TO START", 240 - st.x, 259 - st.y, PAPER, &fonts::Font2, textdatum_t::top_center); }
+    canvas.pushSprite(st.x, st.y); tft.waitDMA(); canvas.deleteSprite();   // wait: the screen copies the sprite in the background
+  }
+}
+void showTitle() {
+  screen = TITLE; btns.clear(); menuKeep.clear();
+  titleT0 = titleLast = millis();
+  tft.startWrite(); titleCompose(Rc{0, 0, 480, 320}, titleLast); tft.endWrite();
+}
+void titleTick() {
+  const uint32_t now = millis();
+  const uint32_t a = titleLast, b = now;
+  if ((b - titleT0) * 12 / 1000 == (a - titleT0) * 12 / 1000 && b / 120 == a / 120 && titleWordsOn(a) == titleWordsOn(b)) return;
+  titleLast = now;
+  const float ta = titleT(a), tb = titleT(b);
+  tft.startWrite();
+  for (auto& c : MENU_CLOUDS) { Rc p = menuCloudRect(c, menuCloudX(c, a)), q = menuCloudRect(c, menuCloudX(c, b)); if (p.x != q.x) titleCompose(unite(p, q), b); }
+  for (int i = 0; i < 7; i++) { Rc p = titleEnvRect(i, ta, nullptr), q = titleEnvRect(i, tb, nullptr);
+    if (p.x != q.x || p.y != q.y || p.w != q.w) { if (abs(p.y - q.y) > 60) { titleCompose(p, b); titleCompose(q, b); } else titleCompose(unite(p, q), b); } }
+  if (titleBob(ta) != titleBob(tb)) titleCompose(titleLogoRect(), b);
+  if (titleWordsOn(a) != titleWordsOn(b)) titleCompose(TITLE_WORDS, b);
   tft.endWrite();
 }
 // Paints the part of the sky scene at (ox, oy, w, h) into g, with that corner at g's (0, 0).
@@ -1678,8 +1743,7 @@ void setup() {
   if (held) offerErase();
   radioBegin();
   pts.reserve(MAX_PTS);
-  bootAnimation();
-  showWho();
+  showTitle();   // the title screen (logo, drifting clouds and envelopes) until a tap; bootAnimation is no longer used
   Serial.println("LOG Bluebird device ready");
 }
 
@@ -1787,6 +1851,11 @@ void loop() {
   if (rxReady) { std::string j(rxBuf.begin(), rxBuf.end()); rxDone = rxId; rxTotal = 0; rxReady = false; mailArrived(j); }
 
   bool t = tft.getTouch(&x, &y);
+  if (screen == TITLE) {   // any tap goes on to "Who are you?"
+    if (t && !wasTouch) { while (touched()) delay(10); wasTouch = false; showWho(); return; }
+    if (!t) titleTick();
+    wasTouch = t; delay(8); return;
+  }
   if (screen == FOLD) {
     if (millis() - lastLiveStart > 5000) liveStart();
     foldTick(t, x, y); wasTouch = t; delay(8); return;
