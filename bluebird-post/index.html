@@ -1670,7 +1670,8 @@ function windTo(v, sec, then){
     wind.volume = Math.max(0, Math.min(1, v0 + (v - v0) * k)); if (k < 1) requestAnimationFrame(step); else if (then) then(); };
   requestAnimationFrame(step);
 }
-function windStart(from){ if (!soundOn || reduce) return; wind.volume = from; wind.currentTime = 0; wind.play().catch(() => {}); windTo(.5, from > .3 ? 3 : .8); }
+let windDone = false;   // START pressed: the wind never comes back
+function windStart(from){ if (!soundOn || reduce || windDone) return; wind.volume = from; wind.currentTime = 0; wind.play().catch(() => {}); windTo(.5, from > .3 ? 3 : .8); }
 function windStop(sec){ windTo(0, sec, () => wind.pause()); }
 const INTRO_LAST = 343 / 29.97;   // the film's last frame (frame 343 of Comp_1_7); a new film needs these times updated
 // The film's picture is only needed until the logo has landed: from VIS_START the live sky (which follows the same
@@ -1757,7 +1758,7 @@ startIntro();
 
 /* ================= title screen ================= */
 $('startForm').addEventListener('submit', e => {
-  e.preventDefault(); audio(); sfx.send(); filmQuiet(.8); if (!wind.paused) windStop(1.2);
+  e.preventDefault(); audio(); sfx.send(); windDone = true; filmQuiet(.12); windStop(.12);   // the wind (and the film's sound) stop right away
   titleFx.fly = now() / 1000;
   setTimeout(() => $('title').classList.add('gone'), reduce ? 0 : 380);
   setTimeout(() => showTutorial(false, () => { showView('who'); }), reduce ? 500 : 880);   // no sample postcard pops up by itself (D still delivers one as a demo backup)
