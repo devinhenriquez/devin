@@ -1342,6 +1342,7 @@ void skyCompose(Rc r, float t) {
 }
 void makeSky() {
   if (skyMade) return; skyMade = true;
+  stripReady();   // the strip buffer first: the moves need it more than the sky needs its canvas
   const char* hex[5] = {"2F86EB", "3A8DEC", "4896EE", "57A0F0", "69ABF2"};
   for (int i = 0; i < 5; i++) { long v = strtol(hex[i], nullptr, 16); BAND[i] = tft.color565((v >> 16) & 255, (v >> 8) & 255, v & 255); }
   STREAK = tft.color565(0xA9, 0xCC, 0xF5);
@@ -1353,7 +1354,10 @@ void makeSky() {
     birdSpr[i].setPivot(24, 21);
   }
 }
-bool stripReady() { if (!tcanOk) { tcan.setColorDepth(16); tcanOk = tcan.createSprite(STRIP_W, STRIP_H) != nullptr; } return tcanOk; }
+bool stripReady() {
+  if (!tcanOk) { tcan.setColorDepth(16); tcanOk = tcan.createSprite(STRIP_W, STRIP_H) != nullptr;
+    if (!tcanOk) { static uint32_t said = 0; if (millis() - said > 5000) { said = millis(); Serial.printf("LOG strip buffer: no memory (heap free %u, largest block %u)\n", (unsigned)ESP.getFreeHeap(), (unsigned)ESP.getMaxAllocHeap()); } } }
+  return tcanOk; }
 void stripFree() { if (tcanOk) { tcan.deleteSprite(); tcanOk = false; } }
 void skyFree() {   // the sky's off-screen pictures are only needed on the home screen: give the memory back
   stripFree();   // and the strip buffer (writing and reading need the memory; it comes back on the next move)
@@ -1822,8 +1826,13 @@ void trCompose(const Rc& r0, const std::vector<Anim>& A, float t) {
   if (r.w <= 0 || r.h <= 0) return;
   for (int sy = r.y; sy < r.y + r.h; sy += STRIP_H) {
     const Rc st{r.x, sy, r.w, std::min(STRIP_H, r.y + r.h - sy)};
-    if (!stripReady()) {   // no memory for the strip: draw straight onto the screen
+    if (!stripReady()) {   // no memory for the strip: draw straight onto the screen (it may flicker, but nothing goes missing)
       if (trBg == 1) { tft.setClipRect(st.x, st.y, st.w, st.h); paintSky(tft, 0, 0, 480, 320, trHomeT); tft.clearClipRect(); } else paintMenuSky(st, trMs);
+      tft.setClipRect(st.x, st.y, st.w, st.h);
+      for (auto& a : A) { Box b; if (!animBox(a, t, b)) continue;
+        if (b.x >= st.x + st.w || b.x + b.w <= st.x || b.y >= st.y + st.h || b.y + b.h <= st.y) continue;
+        drawPieceOn(tft, a.p, b, 0, 0); }
+      tft.clearClipRect();
       continue;
     }
     tcan.setClipRect(0, 0, st.w, st.h);
@@ -1885,7 +1894,7 @@ void playMove(std::vector<Piece> olds, int hero, std::vector<Piece> news, uint8_
       Box b; bool vis = animBox(A[i], t, b);
       if (vis == was[i] && (!vis || (b.x == prev[i].x && b.y == prev[i].y && b.w == prev[i].w && b.h == prev[i].h))) continue;
       Rc r0{prev[i].x, prev[i].y, prev[i].w, prev[i].h}, r1{b.x, b.y, b.w, b.h};
-      if (was[i] && vis && meets(r0, r1.x - 40, r1.y - 40, r1.w + 80, r1.h + 80)) trCompose(unite(r0, r1), A, t);
+      if (was[i] && vis && meets(r0, r1.x - 120, r1.y - 120, r1.w + 240, r1.h + 240)) trCompose(unite(r0, r1), A, t);
       else { if (was[i]) trCompose(r0, A, t); if (vis) trCompose(r1, A, t); }
       was[i] = vis; if (vis) prev[i] = b;
     }
@@ -1947,6 +1956,8 @@ void setup() {
   Serial.begin(SERIAL_BAUD);
   tft.init(); tft.setRotation(1); tft.setBrightness(255);
   pts.reserve(MAX_PTS); strokes.reserve(400);   // set aside once, so the drawing never has to grow (and break up) memory later
+  stripReady();   // the screen moves' strip buffer, made first so it always gets its block
+  Serial.printf("LOG memory at start: heap free %u, largest block %u, strip %s\n", (unsigned)ESP.getFreeHeap(), (unsigned)ESP.getMaxAllocHeap(), tcanOk ? "ok" : "MISSING");
   SKY = tft.color565(0x2F, 0x86, 0xEB); DEEP = tft.color565(0x17, 0x49, 0xA8); INK = tft.color565(0x14, 0x35, 0x7F);
   PAPER = tft.color565(0xFF, 0xFF, 0xFF); LINEC = tft.color565(0xC9, 0xDE, 0xF8); SCREEN = tft.color565(0xDC, 0xEB, 0xFC);
   BEAK = tft.color565(0xFF, 0xC2, 0x1A); WING = tft.color565(0x22, 0x70, 0xD6);
