@@ -624,7 +624,7 @@ const sfx = {
   clip: () => { tone(2400, 1800, .025, 'square', .05); tone(1500, 1100, .03, 'square', .05, .06); tone(220, 140, .06, 'triangle', .06, .05); }   // a clothes-peg snap
 };
 function scratchLevel(v){ if (scratch && ac) scratch.gain.setTargetAtTime(soundOn ? v : 0, ac.currentTime, .03); }
-$('sound').onclick = () => { soundOn = !soundOn; $('sound').setAttribute('aria-pressed', soundOn); $('sound').textContent = soundOn ? 'SOUND ON' : 'SOUND OFF'; if (!soundOn) scratchLevel(0); if (!soundOn && !wind.paused) windStop(.3); };
+$('sound').onclick = () => { soundOn = !soundOn; $('sound').setAttribute('aria-pressed', soundOn); $('sound').textContent = soundOn ? 'SOUND ON' : 'SOUND OFF'; if (!soundOn) scratchLevel(0); if (!soundOn && !wind.paused) windStop(.3); if (!soundOn) filmQuiet(.3); };
 
 /* ================= the postcard =================
    Drawn exactly the way the device draws it (same squares, same lines, same flood fill, a color map kept alongside),
@@ -1668,52 +1668,66 @@ function windTo(v, sec, then){
 }
 function windStart(from){ if (!soundOn || reduce) return; wind.volume = from; wind.currentTime = 0; wind.play().catch(() => {}); windTo(.5, from > .3 ? 3 : .8); }
 function windStop(sec){ windTo(0, sec, () => wind.pause()); }
-const INTRO_LAST = 343 / 29.97;
-// The handover: over the film's last half second the live sky starts underneath, in step with the film (same
-// clouds, birds, envelopes and logo), and the film fades out over it, while the wind loop fades in as the film's
-// own sound fades out. So there is no single cut to see (screens show video colours a touch differently from
-// pictures) and no dip in the sound.
-const HANDOVER = .5; let handing = false;
-function startHandover(mediaTime){
-  if (handing) return; handing = true;
-  const left = Math.max(0, INTRO_LAST - mediaTime), off = mediaTime - INTRO_LAST;
+const INTRO_LAST = 343 / 29.97;   // the film's last frame (frame 343 of Comp_1_7); a new film needs these times updated
+// The film's picture is only needed until the logo has landed: from VIS_START the live sky (which follows the same
+// rules as the film's ending: clouds, little birds, envelopes, the logo's float) starts underneath in step with the
+// film, and the film fades out over it by VIS_END, so there's no single cut to see (screens show video colours a
+// touch differently from pictures). The film keeps playing unseen for its sound (the sparkle's ring, the wind), and
+// over its last half second the wind loop fades in as the film's own wind fades out, so the sound never dips.
+const VIS_START = 8.45, VIS_END = 8.95, WIND_IN = .5;
+let handing = false, filmSound = false;
+function syncSky(t){   // the live sky at film time t
+  const off = t - INTRO_LAST;
   SKY.forEach(c => { c.x = c.x0 + c.v * off; c.el.style.left = c.x / 19.2 + '%'; });
   skyK = SKY_K0 + off; skyHold = 0; skyStep = -1; skyPose();
-  $('title').classList.add('fresh');
-  intro.style.transition = 'opacity ' + left + 's linear'; requestAnimationFrame(() => { intro.style.opacity = 0; });
-  if (!introVid.muted && soundOn && !reduce){ wind.volume = 0; wind.currentTime = 0; wind.play().catch(() => {}); windTo(.95, left); }
-}   // the film's last frame (frame 343 of Comp_1_7); a new film needs this updated, or it hands over on 'ended'
-function endIntro(cut){
+}
+function startHandover(t){
+  if (handing) return; handing = true;
+  syncSky(t); $('title').classList.add('fresh');
+  intro.style.transition = 'opacity ' + Math.max(0, VIS_END - t) + 's linear'; requestAnimationFrame(() => { intro.style.opacity = 0; });
+}
+function finishPicture(){   // the film is out of sight: the title is live; the film plays on unseen for its sound
   if (!introOn) return; introOn = false;
-  introVid.pause();
-  if (!handing) SKY.forEach(c => { c.x = c.x0; c.el.style.left = c.x / 19.2 + '%'; });   // back to where the film ends, so the live sky picks up from its last frame
+  intro.style.visibility = 'hidden'; intro.style.pointerEvents = 'none';
+  filmSound = !introVid.muted && soundOn && !introVid.ended;
+  if (!filmSound) filmDone();
+  $('startForm').querySelector('button').focus({preventScroll: true});
+}
+function filmDone(){   // the film's sound is over (or not wanted): let go of it
+  introVid.pause(); filmSound = false;
+  intro.classList.add('done'); intro.hidden = true; intro.style.opacity = ''; intro.style.transition = ''; intro.style.visibility = ''; intro.style.pointerEvents = '';
+  if (!wind.paused) windTo(.5, 4);
+}
+function filmQuiet(sec){   // START pressed while the film's sound still plays: fade it out
+  if (!filmSound) return; filmSound = false;
+  const v0 = introVid.volume, t0 = performance.now();
+  const step = () => { const k = Math.min(1, (performance.now() - t0) / (sec * 1000)); introVid.volume = v0 * (1 - k); if (k < 1) requestAnimationFrame(step); else filmDone(); };
+  requestAnimationFrame(step);
+}
+function watchFilm(){
+  if (intro.hidden) return;
+  const t = introVid.currentTime;
+  if (introOn && t >= VIS_START) startHandover(t);
+  if (introOn && t >= VIS_END) finishPicture();
+  if (filmSound && t >= INTRO_LAST - WIND_IN && wind.paused && !reduce){ wind.volume = 0; wind.currentTime = 0; wind.play().catch(() => {}); windTo(.95, Math.max(.05, INTRO_LAST - t)); }
+  if (filmSound && (t >= INTRO_LAST - .01 || introVid.ended)) filmDone();
+  requestAnimationFrame(watchFilm);
+}
+function endIntro(){   // SKIP, Esc, or the film failing: fade it out over the still sky now
+  if (!introOn) return; introOn = false;
+  introVid.pause(); filmSound = false;
+  if (!handing){ SKY.forEach(c => { c.x = c.x0; c.el.style.left = c.x / 19.2 + '%'; }); skyK = SKY_K0; skyHold = .5; skyStep = -1; skyPose(); }
   $('title').classList.add('fresh');
-  if (handing){        // the last half second already blended the film into the live sky: just let go of the film
-    intro.classList.add('done'); intro.hidden = true; intro.style.opacity = ''; intro.style.transition = '';
-    if (!wind.paused) windTo(.5, 4);
-  } else if (cut === true){   // the film reached its last frame: swap to the live sky on the next frame, already moving (it matches the film, so a cut is invisible)
-    skyK = SKY_K0 + 1 / 29.97; skyHold = 0; skyStep = -1; skyPose();
-    intro.style.transition = 'none'; intro.classList.add('done'); intro.hidden = true;
-    if (!introVid.muted) windStart(.62);   // picks up the film's wind where it ends, then settles a little quieter
-  } else {             // skipped part way: fade the film out over the still sky
-    if (!introVid.muted) windStart(0);
-    skyK = SKY_K0; skyHold = .5; skyStep = -1; skyPose();
-    intro.classList.add('done'); setTimeout(() => { intro.hidden = true; }, 500);
-  }
+  if (!introVid.muted) windStart(0);
+  intro.style.transition = ''; intro.style.opacity = '';
+  intro.classList.add('done'); setTimeout(() => { intro.hidden = true; }, 500);
   $('startForm').querySelector('button').focus({preventScroll: true});
 }
 function startIntro(){
   if (location.hash === '#present' || location.hash === '#nointro' || reduce) return;
   intro.hidden = false; introOn = true;
-  introVid.addEventListener('ended', () => endIntro(true));
-  // hand over the moment the last frame is on screen ('ended' can come a beat later, after the sound's last bit)
-  if (introVid.requestVideoFrameCallback){
-    const watch = (now, m) => { if (!introOn) return;
-      if (m.mediaTime >= INTRO_LAST - HANDOVER - .01) startHandover(m.mediaTime);
-      if (m.mediaTime >= INTRO_LAST - .01) requestAnimationFrame(() => endIntro(true));
-      else introVid.requestVideoFrameCallback(watch); };
-    introVid.requestVideoFrameCallback(watch);
-  }
+  introVid.addEventListener('ended', () => { if (introOn){ startHandover(INTRO_LAST); finishPicture(); } if (filmSound) filmDone(); });
+  requestAnimationFrame(watchFilm);
   introVid.addEventListener('error', endIntro);
   const p = introVid.play();
   if (p && p.catch) p.catch(() => {   // the browser won't play sound before a click: play silently, and the sound comes in on the first click or key
@@ -1739,7 +1753,7 @@ startIntro();
 
 /* ================= title screen ================= */
 $('startForm').addEventListener('submit', e => {
-  e.preventDefault(); audio(); sfx.send(); if (!wind.paused) windStop(1.2);
+  e.preventDefault(); audio(); sfx.send(); filmQuiet(.8); if (!wind.paused) windStop(1.2);
   titleFx.fly = now() / 1000;
   setTimeout(() => $('title').classList.add('gone'), reduce ? 0 : 380);
   setTimeout(() => showTutorial(false, () => { showView('who'); }), reduce ? 500 : 880);   // no sample postcard pops up by itself (D still delivers one as a demo backup)
