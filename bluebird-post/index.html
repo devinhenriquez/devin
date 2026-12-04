@@ -2099,31 +2099,81 @@ function liveEvent(j){
     const x = Math.max(0, Math.min(PW, +j.x || 0)), y = Math.max(0, Math.min(PH, +j.y || 0));
     if (!live.disp || Math.abs(x - live.disp[0]) + Math.abs(y - live.disp[1]) > 60 || now() - live.at > 300) live.disp = [x, y];   // a new stroke: jump there
     live.pen = [x, y]; live.ink = Math.max(0, Math.min(8, +j.c || 0)); live.at = now();
-    if (j.e === 'tap') live.bursts.push({x, y, ink: live.ink, t: now()});
-    ghost(side, x, y, live.ink, j.e === 'tap');
+    const mode = LIVE_SHOW[side ? 'back' : 'front'];
+    if (mode === 'none'){ live.pen = null; live.disp = null; }   // nothing of the card shows, only the status line
+    else if (mode === 'scribble') liveScribble(x, y, live.ink, j.e === 'tap');
+    else { if (j.e === 'tap') live.bursts.push({x, y, ink: live.ink, t: now()}); if (mode === 'mosaic') liveMosaic(side, x, y, live.ink, j.e === 'tap'); else ghost(side, x, y, live.ink, j.e === 'tap'); }
   }
   liveStatus();
 }
-// a faint trace of where the pen has been, in its ink, so the room can follow along (only the path the pen
-// hints give, every 70 ms: a soft sketch, not the real drawing). Fills and stamps leave a faint square; the eraser wipes it.
-function ghost(side, x, y, ink, tap){
+/* How much of the card the room sees while someone makes it (Dec 3), per side:
+   'ghost'    the faint trace of the pen's path (the first version),
+   'mosaic'   big soft blocks of the inks where the pen has been: what colours, roughly where, no details,
+   'scribble' no content at all: pretend handwriting fills the message lines one after another as the pen moves,
+   'none'     only the status line ("Devin is writing to ...").
+   Try others with #show=front-back in the address, e.g. #show=mosaic-scribble. */
+const LIVE_SHOW = (() => { const m = /show=(\w+)-(\w+)/.exec(location.hash), ok = v => ['ghost', 'mosaic', 'scribble', 'none'].includes(v);
+  return m && ok(m[1]) && ok(m[2]) ? {front: m[1], back: m[2]} : {front: 'ghost', back: 'ghost'}; })();   // Devin kept the trace (Dec 3), a bit clearer
+const MOS = 16;   // the mosaic's block, in card pixels
+function liveMosaic(side, x, y, ink, tap){
   const cx = side ? rCardB.x : rx, g = live.ghost || (live.ghost = [null, null]), last = g[side], t = now();
   const fresh = !last || Math.abs(x - last[0]) + Math.abs(y - last[1]) > 60 || t - last[2] > 300;
-  cx.save(); cx.lineCap = cx.lineJoin = 'round';
-  if (!ink){ cx.globalCompositeOperation = 'destination-out'; cx.lineWidth = 16; cx.strokeStyle = cx.fillStyle = '#000'; }
-  else { cx.globalAlpha = .32; cx.lineWidth = 4; cx.strokeStyle = cx.fillStyle = INKS[ink] || C.sky; }
-  if (tap) cx.fillRect(x - 10, y - 10, 20, 20);
-  else if (fresh || !last){ cx.beginPath(); cx.arc(x, y, cx.lineWidth / 2, 0, 7); cx.fill(); }
-  else { cx.beginPath(); cx.moveTo(last[0], last[1]); cx.lineTo(x, y); cx.stroke(); }
-  cx.restore(); g[side] = tap ? null : [x, y, t];
+  const cell = (px, py, a) => { const bx = Math.floor(px / MOS) * MOS, by = Math.max(TOPY, Math.floor(py / MOS) * MOS);
+    cx.save(); if (!ink){ cx.clearRect(bx, by, MOS, MOS); } else { cx.globalAlpha = a; cx.fillStyle = INKS[ink] || C.sky; cx.fillRect(bx, by, MOS, MOS); } cx.restore(); };
+  const seen = live.mosSeen || (live.mosSeen = new Set()), key = (px, py) => side + ':' + Math.floor(px / MOS) + ',' + Math.floor(py / MOS) + ':' + ink;
+  const once = (px, py, a) => { const k = key(px, py); if (ink && seen.has(k)) return; seen.add(k); cell(px, py, a); };   // each block takes each ink once, so they don't go solid
+  if (tap){ for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) if (Math.abs(dx) + Math.abs(dy) <= 3) once(x + dx * MOS, y + dy * MOS, .28); }
+  else if (fresh) once(x, y, .45);
+  else { const n = Math.ceil(Math.hypot(x - last[0], y - last[1]) / (MOS / 2)); for (let i = 1; i <= n; i++) once(last[0] + (x - last[0]) * i / n, last[1] + (y - last[1]) * i / n, .45); }
+  g[side] = tap ? null : [x, y, t];
+}
+// pretend handwriting on the message lines (the back's five lines, 76..244, from x 16 to 222): it grows with how far
+// the pen moves, in the pen's ink, and the nib rides at its end; the real words never show
+function liveScribble(x, y, ink, tap){
+  const s = live.scr || (live.scr = {line: 0, x: 18, last: null, seed: Math.random() * 9}), t = now();
+  const fresh = !s.last || Math.abs(x - s.last[0]) + Math.abs(y - s.last[1]) > 60 || t - s.last[2] > 300;
+  let d = fresh ? 6 : Math.hypot(x - s.last[0], y - s.last[1]) * .35; s.last = tap ? null : [x, y, t];
+  if (!ink){ live.pen = null; return; }   // the eraser: nothing to show
+  const cx = rCardB.x; cx.save(); cx.globalAlpha = .55; cx.fillStyle = INKS[ink] || C.ink;
+  while (d > 0 && s.line < 5){
+    const base = 76 + s.line * 42 - 7, step = Math.min(d, 2);
+    const yy = base - Math.round(Math.abs(Math.sin(s.x * .42 + s.seed)) * 9 * (.5 + .5 * Math.sin(s.x * .11 + s.seed * 3)));
+    const py = s.py == null || s.pl !== s.line ? yy : s.py; cx.fillRect(Math.round(s.x), Math.min(py, yy), 2, Math.abs(py - yy) + 2); s.py = yy; s.pl = s.line;   // joined up, like handwriting
+    s.x += step; d -= step;
+    if (Math.floor(s.x / 26) !== Math.floor((s.x - step) / 26)) s.x += 7;   // a gap between "words"
+    if (s.x > 222){ s.line++; s.x = 18; }
+  }
+  cx.restore();
+  const base = 76 + Math.min(4, s.line) * 42 - 7;
+  live.pen = [Math.round(s.x), base - 6]; if (!live.disp || fresh) live.disp = [...live.pen];
+}
+// a faint trace of where the pen has been, in its ink, so the room can follow along (only the path the pen
+// hints give, every 70 ms: a soft sketch, not the real drawing). Fills and stamps leave a faint square; the eraser wipes it.
+function ghost(side, x, y, ink, tap){   // (Dec 3: a bit clearer: joined up over the radio's gaps, smooth curves through the hints, crisp pixels, a little stronger)
+  const cx = side ? rCardB.x : rx, g = live.ghost || (live.ghost = [null, null]), last = g[side], t = now();
+  const fresh = !last || Math.abs(x - last[0]) + Math.abs(y - last[1]) > 90 || t - last[2] > 650;
+  const dot = (px, py, r) => cx.fillRect(Math.round(px - r), Math.round(py - r), r * 2, r * 2);
+  cx.save();
+  if (!ink){ cx.globalCompositeOperation = 'destination-out'; cx.fillStyle = '#000'; }
+  else { cx.globalAlpha = 1; cx.fillStyle = INKS[ink] || C.sky; }
+  const r = ink ? 2 : 8;
+  if (tap){ cx.globalAlpha = ink ? .3 : 1; cx.fillRect(x - 10, y - 10, 20, 20); }
+  else if (fresh) dot(x, y, r);
+  else {   // a curve from the middle of the last step to the middle of this one, bending through the last hint
+    const [lx, ly] = last, px = last[3] ?? lx, py = last[4] ?? ly;
+    const ax = (px + lx) / 2, ay = (py + ly) / 2, bx2 = (lx + x) / 2, by2 = (ly + y) / 2;
+    const n = Math.max(2, Math.ceil((Math.hypot(lx - ax, ly - ay) + Math.hypot(bx2 - lx, by2 - ly)) / 1.5));
+    for (let i = 0; i <= n; i++){ const u = i / n, v = 1 - u; dot(v * v * ax + 2 * v * u * lx + u * u * bx2, v * v * ay + 2 * v * u * ly + u * u * by2, r); }
+  }
+  cx.restore(); g[side] = tap ? null : [x, y, t, fresh ? x : last[0], fresh ? y : last[1]];
 }
 function liveBegin(j, side){
   if (j.from) activeName = String(j.from);   // whoever is writing is on
   live.on = true; live.from = String(j.from || ''); live.to = String(j.to || '*'); live.side = side;
-  live.pen = null; live.disp = null; live.bursts = []; live.ghost = null;
+  live.pen = null; live.disp = null; live.bursts = []; live.ghost = null; live.scr = null; live.mosSeen = null;
   hideTutorial(); clearTimeout(idleTimer); $('wait').hidden = true; fold.leaving = false; foldReset();
   rCard.clear(); rCardB.clear(); rcx.clearRect(0, 0, PW, PH); rcxB.clearRect(0, 0, PW, PH);
-  for (const c of [rInk, rInkB]){ c.style.transition = 'none'; c.style.opacity = 1; void c.offsetWidth; c.style.transition = ''; }
+  for (const c of [rInk, rInkB]){ c.style.transition = 'none'; c.style.opacity = .5;   /* the trace: solid in its canvas, the canvas half see-through, so crossings don't darken */ void c.offsetWidth; c.style.transition = ''; }
   setFace(side, false); liveTabs(); postmark({at: new Date()}); flock.length = 0;
   const rp = $('rpaper'), wasOpen = rp.classList.contains('open');
   rp.classList.add('open'); scene.classList.add('writing');
