@@ -1623,9 +1623,9 @@ function skyPose(){   // the logo and envelopes at the layer's time skyK (whole 
   skyTitle.style.top = (SKY_LOGO.y + bob) / 10.8 + '%';
   const since = step / 12 - SKY_K0;
   SKY_BIRDS.forEach(([x0, y0, w, h, v, op], i) => {
-    const im = skyBirds[i], fresh = since < 1 / 12, pose = (Math.floor(step / 2) + i) % 4;
+    const im = skyBirds[i], fresh = since > -1e-6 && since < 1 / 12, pose = (Math.floor(step / 2) + i) % 4;
     const W = fresh ? w : 46 * w / 46, H = fresh ? h : BIRD_POSE_H[pose] * w / 46;
-    const span = 1920 + W + 240, rel = x0 + v * Math.max(0, since) + W + 120, wraps = Math.floor(rel / span);
+    const span = 1920 + W + 240, rel = x0 + v * since + W + 120, wraps = Math.floor(rel / span);
     const x = rel - wraps * span - W - 120, lane = wraps ? ((wraps * 157 + i * 89) % 420) - 210 : 0;
     const y = Math.min(1020, Math.max(40, y0 + lane)) + (fresh ? 0 : Math.round(Math.sin(since * 2 + i) * 4)) - (fresh ? 0 : (H - h) / 2);
     const src = fresh ? 'intro/bird-' + i + '.png' : BIRD_POSE[pose];
@@ -1668,13 +1668,30 @@ function windTo(v, sec, then){
 }
 function windStart(from){ if (!soundOn || reduce) return; wind.volume = from; wind.currentTime = 0; wind.play().catch(() => {}); windTo(.5, from > .3 ? 3 : .8); }
 function windStop(sec){ windTo(0, sec, () => wind.pause()); }
-const INTRO_LAST = 343 / 29.97;   // the film's last frame (frame 343 of Comp_1_7); a new film needs this updated, or it hands over on 'ended'
+const INTRO_LAST = 343 / 29.97;
+// The handover: over the film's last half second the live sky starts underneath, in step with the film (same
+// clouds, birds, envelopes and logo), and the film fades out over it, while the wind loop fades in as the film's
+// own sound fades out. So there is no single cut to see (screens show video colours a touch differently from
+// pictures) and no dip in the sound.
+const HANDOVER = .5; let handing = false;
+function startHandover(mediaTime){
+  if (handing) return; handing = true;
+  const left = Math.max(0, INTRO_LAST - mediaTime), off = mediaTime - INTRO_LAST;
+  SKY.forEach(c => { c.x = c.x0 + c.v * off; c.el.style.left = c.x / 19.2 + '%'; });
+  skyK = SKY_K0 + off; skyHold = 0; skyStep = -1; skyPose();
+  $('title').classList.add('fresh');
+  intro.style.transition = 'opacity ' + left + 's linear'; requestAnimationFrame(() => { intro.style.opacity = 0; });
+  if (!introVid.muted && soundOn && !reduce){ wind.volume = 0; wind.currentTime = 0; wind.play().catch(() => {}); windTo(.95, left); }
+}   // the film's last frame (frame 343 of Comp_1_7); a new film needs this updated, or it hands over on 'ended'
 function endIntro(cut){
   if (!introOn) return; introOn = false;
   introVid.pause();
-  SKY.forEach(c => { c.x = c.x0; c.el.style.left = c.x / 19.2 + '%'; });   // back to where the film ends, so the live sky picks up from its last frame
+  if (!handing) SKY.forEach(c => { c.x = c.x0; c.el.style.left = c.x / 19.2 + '%'; });   // back to where the film ends, so the live sky picks up from its last frame
   $('title').classList.add('fresh');
-  if (cut === true){   // the film reached its last frame: swap to the live sky on the next frame, already moving (it matches the film, so a cut is invisible)
+  if (handing){        // the last half second already blended the film into the live sky: just let go of the film
+    intro.classList.add('done'); intro.hidden = true; intro.style.opacity = ''; intro.style.transition = '';
+    if (!wind.paused) windTo(.5, 4);
+  } else if (cut === true){   // the film reached its last frame: swap to the live sky on the next frame, already moving (it matches the film, so a cut is invisible)
     skyK = SKY_K0 + 1 / 29.97; skyHold = 0; skyStep = -1; skyPose();
     intro.style.transition = 'none'; intro.classList.add('done'); intro.hidden = true;
     if (!introVid.muted) windStart(.62);   // picks up the film's wind where it ends, then settles a little quieter
@@ -1692,6 +1709,7 @@ function startIntro(){
   // hand over the moment the last frame is on screen ('ended' can come a beat later, after the sound's last bit)
   if (introVid.requestVideoFrameCallback){
     const watch = (now, m) => { if (!introOn) return;
+      if (m.mediaTime >= INTRO_LAST - HANDOVER - .01) startHandover(m.mediaTime);
       if (m.mediaTime >= INTRO_LAST - .01) requestAnimationFrame(() => endIntro(true));
       else introVid.requestVideoFrameCallback(watch); };
     introVid.requestVideoFrameCallback(watch);
