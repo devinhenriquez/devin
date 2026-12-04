@@ -1285,14 +1285,14 @@ void titleTick() {
   tft.endWrite();
 }
 // ---------- the start-up flock (Dec 3): the opening of the title film, drawn on the board ----------
-// A flock of tiny envelopes rises from the bottom into a heart shape, then they fly one after another (left to right)
+// A flock of tiny envelopes bursts out of a small bunch at the top into a heart shape (like the film), then they fly one after another (left to right)
 // into the letters of the logo, so BLUEBIRD POST is spelled in envelopes; a white flash and the real logo is there:
 // the title screen carries on from that exact frame. Each frame rebuilds only the box around the flock (plus the
 // clouds that moved) in strips of tcan, so nothing flickers. A tap skips it.
 const int FL_MAX = 340; int FL_N = 0;   // as many envelopes as the letters need (one per 3 x 3 logo pixels), at most FL_MAX
 struct FlEnv { int16_t tx, ty; float hx, hy, ph, delay; };
 FlEnv flEnv[FL_MAX]; int16_t flX[FL_MAX], flY[FL_MAX];
-const float FL_RISE = 1.2f, FL_GO = .7f, FL_HOLD = .35f, FL_FLASH = .13f;
+const float FL_RISE = .7f, FL_GO = .5f, FL_HOLD = .2f, FL_FLASH = .1f;   // about 1.7 s in all
 float flRnd(uint32_t& s) { s = s * 1664525u + 1013904223u; return (s >> 8) / 16777216.0f; }
 void flockSetup() {
   std::vector<std::pair<int16_t, int16_t>> spots;   // logo pixels on a loose grid: where the envelopes land
@@ -1308,14 +1308,14 @@ void flockSetup() {
     const float sa = sinf(a);
     e.hx = 16 * sa * sa * sa * r * 5.2f; e.hy = -(13 * cosf(a) - 5 * cosf(2 * a) - 2 * cosf(3 * a) - cosf(4 * a)) * r * 5.2f;
     e.ph = flRnd(seed) * 2 * PI;
-    e.delay = (float)(e.tx - TL_X) / (LOGO_W * 2) * .3f + flRnd(seed) * .15f;   // they peel off left to right
+    e.delay = (float)(e.tx - TL_X) / (LOGO_W * 2) * .2f + flRnd(seed) * .1f;   // they peel off left to right
   }
 }
 void flockAt(int i, float t, float& x, float& y) {   // where envelope i is at time t
   const FlEnv& e = flEnv[i];
   auto inFlock = [&](float u, float& fx, float& fy) {
-    float k = std::min(1.0f, u / FL_RISE), ek = 1 - (1 - k) * (1 - k) * (1 - k), s = .35f + .65f * ek;
-    fx = 240 + e.hx * s + 2.5f * sinf(u * 9 + e.ph); fy = 380 - 240 * ek + e.hy * s + 2 * cosf(u * 7 + e.ph);
+    float k = std::min(1.0f, u / FL_RISE), ek = 1 - (1 - k) * (1 - k) * (1 - k), s = .06f + .94f * ek;   // a burst: a small bunch at the top opens out into the heart
+    fx = 240 + e.hx * s + 2.5f * sinf(u * 9 + e.ph) * ek; fy = 50 + 90 * ek + e.hy * s + 2 * cosf(u * 7 + e.ph) * ek;
   };
   const float t0 = FL_RISE + e.delay;
   if (t < t0) { inFlock(t, x, y); return; }
