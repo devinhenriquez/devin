@@ -314,7 +314,7 @@ Box textBounds(const char* s, int x, int y, const lgfx::IFont* font, textdatum_t
 }
 void recText(const char* s, int x, int y, uint16_t col, const lgfx::IFont* font, textdatum_t datum, int maxW, int sh, uint16_t col2, bool head) {
   Piece p{}; p.kind = PK_TEXT; p.s = s; p.col = col; p.col2 = col2; p.font = font; p.datum = (uint8_t)datum; p.maxW = maxW; p.sh = sh; p.head = head;
-  Box b = textBounds(s, x, y, font, datum, maxW); b.w += sh; b.h += sh; p.b = b; p.ax = x - b.x; p.ay = y - b.y; rec.push_back(p);
+  Box b = textBounds(s, x, y, font, datum, maxW); b.w += sh; b.h += sh; b.x -= 6; b.y -= 2; b.w += 12; b.h += 6; p.b = b; p.ax = x - b.x; p.ay = y - b.y; rec.push_back(p);   // a little room all round: the pixel font can reach past its measured box (the typed name left a trail when it slid)
 }
 void textFit(const char* s, int x, int y, uint16_t col, const lgfx::IFont* font, textdatum_t datum, int maxW) {
   if (dry) { if (!recMute) recText(s, x, y, col, font, datum, maxW, 0, 0, false); return; }
@@ -1966,6 +1966,7 @@ void trCompose(const Rc& r0, const std::vector<Anim>& A, float t) {
   }
 }
 // plays the move: olds leave (hero = the tapped one, -1 for none, becomes the new heading's bar), news arrive
+bool trBack = false;   // a move back (Dec 4): the old screen slides off to the right and the new one slides in from the left
 void playMove(std::vector<Piece> olds, int hero, std::vector<Piece> news, uint8_t bgOld, uint8_t bgNew) {
   std::vector<Anim> A; const float INF = 1e9f;
   const Box BAR{20, 4, 444, 36};
@@ -1980,8 +1981,9 @@ void playMove(std::vector<Piece> olds, int hero, std::vector<Piece> news, uint8_
     }
     if (p.kind == PK_TENV) { a.tHide = 0; A.push_back(a); continue; }   // the little envelopes simply go
     const bool top = p.b.y < 62;
-    a.t0 = .08f + n * .035f; a.dur = .26f; n++;
-    if (top) a.to.y = -p.b.h - 8; else if (p.b.x + p.b.w / 2 < 240) a.to.x = -p.b.w - 8; else a.to.x = 488;
+    a.t0 = trBack ? .08f + (p.b.y / 48) * .045f : .08f + n * .035f; a.dur = .26f; n++;   // going back, a row moves together (a box and its words never part)
+    if (trBack) { a.to.x = 490; a.ease = 2; }   // everything out to the right
+    else if (top) a.to.y = -p.b.h - 8; else if (p.b.x + p.b.w / 2 < 240) a.to.x = -p.b.w - 8; else a.to.x = 488;
     a.tHide = a.t0 + a.dur; exitEnd = std::max(exitEnd, a.tHide); A.push_back(a);
   }
   const float tBg = exitEnd, tIn = tBg + .04f; float total = tIn;
@@ -1995,7 +1997,8 @@ void playMove(std::vector<Piece> olds, int hero, std::vector<Piece> news, uint8_
     if (p.head && hero >= 0) { A.push_back(a); continue; }   // appears in the bar's place
     const bool top = p.b.y < 62;
     a.t0 = a.tShow = tIn + m * .055f; m++;
-    if (top) { a.from.y = -p.b.h - 8; a.dur = .26f; a.ease = 2; } else { a.from.y = 330; a.dur = .34f; a.ease = 3; }
+    if (trBack) { a.from.x = -p.b.w - 8 - (p.b.x / 4); a.dur = .30f; a.ease = 3; }   // in from the left, with the little bounce
+    else if (top) { a.from.y = -p.b.h - 8; a.dur = .26f; a.ease = 2; } else { a.from.y = 330; a.dur = .34f; a.ease = 3; }
     total = std::max(total, a.t0 + a.dur); A.push_back(a);
   }
   total += .02f;
@@ -2063,6 +2066,31 @@ void toHomeMoving() {
   homeItems = keep; homeHead = kh; homeSub = ks;
   skyStart(); skyT0 = millis();   // the sky starts moving from where the move left it
 }
+// the moves back (Dec 4): WHO IS IT FOR? -> HOME (BACK), HOME -> WHO ARE YOU? (NOT YOU?), TYPE -> WHO (BACK)
+void pickToHome() {
+  trMs = menuSkyMs;
+  std::vector<Piece> olds = layoutDry(drawPick);
+  std::vector<Piece> news = layoutDry(showHome);
+  std::vector<HomeItem> keep = homeItems; std::string kh = homeHead, ks = homeSub;
+  homeItems.clear(); homeHead.clear(); homeSub.clear(); trHomeT = 0;
+  trBack = true; playMove(olds, -1, news, 0, 1); trBack = false;
+  homeItems = keep; homeHead = kh; homeSub = ks;
+  skyStart(); skyT0 = millis();
+}
+void homeToWho() {
+  std::vector<Piece> olds = homeNow();
+  trHomeT = skyLast > skyT0 ? (skyLast - skyT0) / 1000.0f : 0; birdAt(trHomeT);
+  homeItems.clear(); homeHead.clear(); homeSub.clear();
+  me.clear(); page = 0;
+  std::vector<Piece> news = layoutDry(drawWho);
+  menuSkyMs = millis(); trMs = menuSkyMs;
+  trBack = true; playMove(olds, -1, news, 1, 0); trBack = false;
+}
+void typeToWho() {
+  trMs = menuSkyMs;
+  std::vector<Piece> olds = layoutDry(drawType), news = layoutDry(drawWho);
+  trBack = true; playMove(olds, -1, news, 0, 0); trBack = false;
+}
 // HOME -> WHO IS IT FOR?
 void homeToPick() {
   std::vector<Piece> olds = homeNow(); int hero = findHero(olds);
@@ -2114,7 +2142,7 @@ void handleButton(int id) {
     if (id >= B_KEY && id < B_NAME) { if (typed.size() < 12) { char c = (char)(id - B_KEY); typed += typed.empty() ? c : (char)tolower(c); } drawTyped(); }
     else if (id == B_SPACE) { if (!typed.empty() && typed.size() < 12 && typed.back() != ' ') typed += ' '; drawTyped(); }
     else if (id == B_DEL) { if (!typed.empty()) typed.pop_back(); drawTyped(); }
-    else if (id == B_BACK) showWho();
+    else if (id == B_BACK) typeToWho();
     else if (id == B_OK) {
       while (!typed.empty() && typed.back() == ' ') typed.pop_back();
       if (typed.empty()) return;
@@ -2123,12 +2151,12 @@ void handleButton(int id) {
     }
   } else if (screen == HOME) {
     if (id == B_WRITE) { page = 0; homeToPick(); }
-    else if (id == B_NOTYOU) { me.clear(); page = 0; showWho(); }
+    else if (id == B_NOTYOU) homeToWho();
     else if (id == B_MORE) { page++; showHome(); }
     else if (id >= B_LETTER) showRead(id - B_LETTER);
   } else if (screen == TOPICK) {
     if (id == B_EVERYONE) startWriting("*");
-    else if (id == B_BACK) { page = 0; showHome(); }
+    else if (id == B_BACK) { page = 0; pickToHome(); }
     else if (id == B_MORE) { page++; showPick(); }
     else if (id >= B_NAME && id < B_LETTER) { pickTap(id); startWriting(names[id - B_NAME]); }
   } else if (screen == READ) {
