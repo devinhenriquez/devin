@@ -611,10 +611,56 @@ void drawWriting() {
   if (sideEmpty()) drawPrompt(); else redrawInk();
 }
 void paintWriteStrip(int x, int w) { tft.setClipRect(x, 0, w, 320); drawWriting(); tft.clearClipRect(); }
-// the card turns over: it narrows to a sliver and opens up again
+// the card turns over with a pixel corner peel (Dec 4, like the Mac's dog-ear): the bottom-right corner
+// lifts and the fold sweeps to the top left in 4 px steps. Behind the fold is the other side (fresh paper;
+// its lines and ink are drawn right after, as before); the lifted flap is light ruled paper with a deep
+// fold edge and an ink rim. In card blocks: s = how far a block is from the corner along the diagonal
+// (x + y from the bottom right, times sqrt 2), d = how far the fold has come. s < d is turned over;
+// d < s < 2d is under the flap when its mirror across the fold is still on the card.
+// Nothing outside the card is touched, and the side being left is never redrawn (it only shrinks).
 void flipAnim() {
-  for (int k = 1; k <= 5; k++) { int w = std::max(2, PW * (5 - k) / 5); tft.fillRect(PX - 2, PY - 2, PW + 4, PH + 4, SCREEN); tft.fillRect(PX + (PW - w) / 2, PY, w, PH, PAPER); delay(16); }
-  for (int k = 1; k <= 5; k++) { int w = PW * k / 5; tft.fillRect(PX + (PW - w) / 2, PY, w, PH, PAPER); delay(16); }
+  const int BS = 4, NC = PW / BS, NR = (PH + BS - 1) / BS, FRAMES = 16;
+  const int SMAX = (PW + PH);                       // the far corner, in the same units as s
+  const uint16_t FLAP = tft.color565(0xEE, 0xF5, 0xFF);
+  int dPrev = 0;
+  for (int k = 1; k <= FRAMES; k++) {
+    // ease in and out: the corner lifts slowly, sweeps, then settles
+    float t = (float)k / FRAMES; t = t * t * (3 - 2 * t);
+    const int d = k == FRAMES ? SMAX + BS * 2 : (int)(t * (SMAX + BS * 2));
+    unsigned long t0 = millis();
+    tft.startWrite();
+    for (int j = 0; j < NR; j++) {
+      const int y = j * BS, h = std::min(BS, PH - y), cy = y + BS / 2;
+      int i = 0;
+      while (i < NC) {
+        auto cls = [&](int ii) -> int {
+          const int cx = ii * BS + BS / 2, s = (PW - cx) + (PH - cy);
+          if (s < d) return s >= dPrev ? 1 : 0;                 // newly turned over
+          if (s < 2 * d) {
+            const int m = s - d, rx = cx + m, ry = cy + m;      // mirror across the fold
+            if (rx < PW && ry < PH) {
+              if (rx >= PW - BS || ry >= PH - BS) return 4;     // the flap's outer rim
+              if (m < BS + 2) return 3;                         // the fold edge
+              return 2;                                         // flap paper
+            }
+          }
+          return 0;
+        };
+        const int c = cls(i); int i1 = i + 1;
+        while (i1 < NC && cls(i1) == c) i1++;
+        if (c) {
+          const int x = PX + i * BS, w = (i1 - i) * BS + (i1 == NC ? PW - NC * BS : 0);
+          const uint16_t col = c == 1 ? PAPER : c == 2 ? FLAP : c == 3 ? DEEP : INK;
+          tft.fillRect(x, PY + y, w, h, col);
+          if (c == 2) for (int ly = y; ly < y + h; ly++) if (ly % 24 == 20) tft.drawFastHLine(x, PY + ly, w, LINEC);
+        }
+        i = i1;
+      }
+    }
+    tft.endWrite();
+    dPrev = d;
+    unsigned long spent = millis() - t0; if (spent < 40) delay(40 - spent);
+  }
 }
 // SEND with one side still empty: say what's missing, and turn the card to it
 void needBothSides() {
