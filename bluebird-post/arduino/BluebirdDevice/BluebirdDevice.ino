@@ -611,55 +611,78 @@ void drawWriting() {
   if (sideEmpty()) drawPrompt(); else redrawInk();
 }
 void paintWriteStrip(int x, int w) { tft.setClipRect(x, 0, w, 320); drawWriting(); tft.clearClipRect(); }
-// the card turns over with a pixel corner peel (Dec 4, like the Mac's dog-ear): the bottom-right corner
-// lifts and the fold sweeps to the top left in 4 px steps. Behind the fold is the other side (fresh paper;
-// its lines and ink are drawn right after, as before); the lifted flap is light ruled paper with a deep
-// fold edge and an ink rim. In card blocks: s = how far a block is from the corner along the diagonal
-// (x + y from the bottom right, times sqrt 2), d = how far the fold has come. s < d is turned over;
-// d < s < 2d is under the flap when its mirror across the fold is still on the card.
-// Nothing outside the card is touched, and the side being left is never redrawn (it only shrinks).
-void flipAnim() {
-  const int BS = 4, NC = PW / BS, NR = (PH + BS - 1) / BS, FRAMES = 16;
-  const int SMAX = (PW + PH);                       // the far corner, in the same units as s
-  const uint16_t FLAP = tft.color565(0xEE, 0xF5, 0xFF);
-  int dPrev = 0;
-  for (int k = 1; k <= FRAMES; k++) {
-    // ease in and out: the corner lifts slowly, sweeps, then settles
-    float t = (float)k / FRAMES; t = t * t * (3 - 2 * t);
-    const int d = k == FRAMES ? SMAX + BS * 2 : (int)(t * (SMAX + BS * 2));
+// the card turns over (Dec 4, Devin's pick A from four mockups): it turns on its upright middle like a
+// real postcard. In the first half the side being left narrows, its far edge a little shorter (perspective)
+// and darker as it turns edge-on; in the second half the other side opens out the same way. Each frame is
+// drawn column by column from the color map (cbuf holds the side on screen), the back's printed lines and
+// the name tab, so the drawing really turns with the card; the side coming in is its paper, lines and tab,
+// and when the card is edge-on its ink is rebuilt into the color map out of sight (from P/S, the strokes,
+// drawn through a one-pixel clip in the middle of the card, which the next frame covers), so the second
+// half shows the real drawing turning in (without P/S it turns in as paper and lines). Afterwards the side
+// is drawn normally, as before. Only the card's own box is touched.
+static uint16_t shade565(uint16_t c, int a256) {   // mix toward INK by a256/256
+  if (a256 <= 0) return c;
+  int r = (c >> 11) & 31, g = (c >> 5) & 63, b = c & 31, R = (INK >> 11) & 31, G = (INK >> 5) & 63, B = INK & 31;
+  r += (R - r) * a256 / 256; g += (G - g) * a256 / 256; b += (B - b) * a256 / 256;
+  return (uint16_t)((r << 11) | (g << 5) | b);
+}
+static uint16_t turnColor(int sx, int sy, bool back, bool ink) {   // one point of a side, as printed
+  if (sy < TAB_H) return sx < 110 ? SKY : PAPER;
+  if (sy < TAB_H + 2) return sx < 112 ? DEEP : PAPER;
+  if (ink) { uint8_t c = cget(sx, sy); if (c) return PAL[c]; }
+  if (back) {
+    if (sx >= 12 && sx < 224 && sy >= 76 && sy <= 245 && (sy - 76) % 42 < 2) return LINEC;     // message lines
+    if (sx >= 236 && sx < 238 && sy >= 34 && sy < 250) return LINEC;                             // divider
+    if (sx >= 250 && sx < 364 && sy >= 150 && sy <= 215 && (sy - 150) % 32 < 2) return LINEC;   // address lines
+  }
+  return PAPER;
+}
+void flipAnim(const std::vector<Pt>* P, const std::vector<Stroke>* S) {
+  const int N = 12, L = PX - 2, R = PX + PW + 2, T = PY - 2, Bt = PY + PH + 2;   // the card's box with its border
+  const bool leaveBack = onBack;
+  int px0 = L, px1 = R;   // what the card covered last frame
+  bool otherInk = false;
+  for (int k = 1; k < N; k++) {
     unsigned long t0 = millis();
+    const float th = 3.14159265f * k / N, c = cosf(th), sn = sinf(th);
+    const bool first = c > 0; const bool back = first ? leaveBack : !leaveBack;
+    if (!first && !otherInk && P && S) {   // edge-on: the other side's ink into the color map, unseen
+      std::fill(cbuf.begin(), cbuf.end(), 0);
+      onBack = !leaveBack; const int side = curSide();
+      tft.setClipRect(PX + PW / 2, PY + PH / 2, 1, 1);
+      for (auto& st : *S) if (st.side == side) applyStroke(*P, st, false);
+      tft.clearClipRect(); onBack = leaveBack; otherInk = true;
+    }
+    const int w = std::max(2, (int)(PW * fabsf(c) + 0.5f));
+    const int x0 = PX + (PW - w) / 2, x1 = x0 + w;
+    const int nearH = PH, farH = (int)(PH * (1 - 0.14f * sn));
+    const int dark = (int)(80 * sn * sn);
     tft.startWrite();
-    for (int j = 0; j < NR; j++) {
-      const int y = j * BS, h = std::min(BS, PH - y), cy = y + BS / 2;
-      int i = 0;
-      while (i < NC) {
-        auto cls = [&](int ii) -> int {
-          const int cx = ii * BS + BS / 2, s = (PW - cx) + (PH - cy);
-          if (s < d) return s >= dPrev ? 1 : 0;                 // newly turned over
-          if (s < 2 * d) {
-            const int m = s - d, rx = cx + m, ry = cy + m;      // mirror across the fold
-            if (rx < PW && ry < PH) {
-              if (rx >= PW - BS || ry >= PH - BS) return 4;     // the flap's outer rim
-              if (m < BS + 2) return 3;                         // the fold edge
-              return 2;                                         // flap paper
-            }
-          }
-          return 0;
-        };
-        const int c = cls(i); int i1 = i + 1;
-        while (i1 < NC && cls(i1) == c) i1++;
-        if (c) {
-          const int x = PX + i * BS, w = (i1 - i) * BS + (i1 == NC ? PW - NC * BS : 0);
-          const uint16_t col = c == 1 ? PAPER : c == 2 ? FLAP : c == 3 ? DEEP : INK;
-          tft.fillRect(x, PY + y, w, h, col);
-          if (c == 2) for (int ly = y; ly < y + h; ly++) if (ly % 24 == 20) tft.drawFastHLine(x, PY + ly, w, LINEC);
-        }
-        i = i1;
+    for (int x = std::min(px0, x0 - 2); x < std::max(px1, x1 + 2); x++) {
+      if (x < L || x >= R) continue;
+      if (x < x0 - 2 || x >= x1 + 2) { tft.drawFastVLine(x, T, Bt - T, SCREEN); continue; }
+      const int cx = std::min(std::max(x, x0), x1 - 1);
+      const float u = w > 1 ? (float)(cx - x0) / (w - 1) : 0;          // 0 at the left edge, 1 at the right
+      // first half: the left edge swings away (shorter); second half: the right edge comes back from away
+      const float far = first ? 1 - u : u;
+      const int h = nearH + (int)((farH - nearH) * far);
+      const int top = PY + (PH - h) / 2;
+      if (top - 2 > T) tft.drawFastVLine(x, T, top - 2 - T, SCREEN);
+      if (top + h + 2 < Bt) tft.drawFastVLine(x, top + h + 2, Bt - (top + h + 2), SCREEN);
+      if (x < x0 || x >= x1) { tft.drawFastVLine(x, top - 2, h + 4, DEEP); continue; }   // the card's edge
+      tft.drawFastVLine(x, top - 2, 2, DEEP); tft.drawFastVLine(x, top + h, 2, DEEP);
+      const int sx = std::min(PW - 1, (int)(u * (PW - 1) + 0.5f));
+      int r = 0;
+      while (r < h) {
+        const uint16_t col = turnColor(sx, r * PH / h, back, first || otherInk);
+        int r1 = r + 1; while (r1 < h && turnColor(sx, r1 * PH / h, back, first || otherInk) == col) r1++;
+        tft.drawFastVLine(x, top + r, r1 - r, shade565(col, dark));
+        r = r1;
       }
     }
     tft.endWrite();
-    dPrev = d;
-    unsigned long spent = millis() - t0; if (spent < 40) delay(40 - spent);
+    px0 = x0 - 2; px1 = x1 + 2;
+    unsigned long spent = millis() - t0; if (spent < 38) delay(38 - spent);
   }
 }
 // SEND with one side still empty: say what's missing, and turn the card to it
@@ -673,7 +696,7 @@ void liveFlip();
 void flipCard() {
   Serial.printf("LOG flip: %u points, heap free %u, largest block %u\n", (unsigned)pts.size(), (unsigned)ESP.getFreeHeap(), (unsigned)ESP.getMaxAllocHeap());
   paletteOpen = false; sideSize[curSide()] = sizeIdx;
-  flipAnim(); onBack = !onBack; liveFlip();
+  flipAnim(&pts, &strokes); onBack = !onBack; liveFlip();
   sizeIdx = sideSize[curSide()];
   if (onBack && (tool == FILL || tool == STAMP)) tool = PEN;   // the message side is pen and eraser
   drawTools(); blankSide(); if (sideEmpty()) drawPrompt(); else redrawInk();
@@ -1882,7 +1905,7 @@ void showRead(int num) {
   // the envelope lands, then the front draws itself, the card flips, and the message writes itself
   drawSprite(env, PX + PW / 2 - 21, PY + PH / 2 - 18, 3); delay(500);
   blankSideTab(readTab); playSide(reading, curSide());
-  if (hasFront && hasBack) { delay(700); flipAnim(); onBack = true; blankSideTab(readTab); playSide(reading, 1); }
+  if (hasFront && hasBack) { delay(700); flipAnim(nullptr, nullptr); onBack = true; blankSideTab(readTab); playSide(reading, 1); }
   if (!wasRead) { LittleFS.rename(mailPath(num, false).c_str(), mailPath(num, true).c_str()); for (auto& m : mail) if (m.num == num) m.read = true; }
   addBtn({PX, STRIP_Y, 130, 34}, "REPLY", true, B_WRITEBACK);
   addBtn({PX + 140, STRIP_Y, 110, 34}, "FLIP", false, B_FLIP);
@@ -2208,7 +2231,7 @@ void handleButton(int id) {
   } else if (screen == READ) {
     if (id == B_WRITEBACK) startWriting(reading.from);
     else if (id == B_DONE) { page = 0; showHome(); }
-    else if (id == B_FLIP) { flipAnim(); onBack = !onBack; blankSideTab(readTab); for (auto& st : reading.strokes) if (st.side == curSide()) applyStroke(reading.pts, st, false); }
+    else if (id == B_FLIP) { flipAnim(&reading.pts, &reading.strokes); onBack = !onBack; blankSideTab(readTab); for (auto& st : reading.strokes) if (st.side == curSide()) applyStroke(reading.pts, st, false); }
   }
 }
 
