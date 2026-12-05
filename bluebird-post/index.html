@@ -372,7 +372,20 @@ body.full .mac{position:fixed;inset:0;border:0;box-shadow:none;display:flex;flex
 body.full .scene{flex:1;aspect-ratio:auto;min-height:0}
 body.full .mac-foot{position:absolute;left:0;right:0;bottom:0;z-index:30;background:transparent;border:0;padding:10px max(24px,env(safe-area-inset-right,0px)) calc(14px + env(safe-area-inset-bottom,0px)) max(24px,env(safe-area-inset-left,0px))}
 body.full .status{font-size:clamp(15px,1.4vw,21px)}
-body.full .mac-foot .status{margin-left:4%;display:inline-block;flex:0 1 auto;font-family:var(--display);font-size:clamp(11px,1.1vw,17px);letter-spacing:.05em;color:var(--ink);background:var(--paper);border:3px solid var(--ink);box-shadow:4px 4px 0 var(--ink);padding:.45em .9em}   /* a small banner on the cloud floor, clear of the left pole */
+body.full .mac-foot .status{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}   /* still read out, the banner shows the short version */
+.statuswrap{display:none}
+/* the DS-style text box: stepped pixel corners, a dark rim with a thin white line inside, a hard shadow that follows the
+   steps, text that types itself out with a blinking arrow, and it pops up in 4 steps (and drops away when it's quiet) */
+body.full .statuswrap{display:block;margin-left:4%;flex:0 1 auto;filter:drop-shadow(4px 4px 0 var(--ink));transform:translateY(0);transition:transform .28s steps(4),opacity .28s steps(4)}
+body.full .statuswrap.away{transform:translateY(160%);opacity:0}
+body.full .statuspix{--c:6px;margin:0;display:flex;align-items:center;gap:.75em;font-family:var(--display);font-size:clamp(11px,1.1vw,17px);letter-spacing:.06em;color:var(--paper);text-transform:uppercase;white-space:nowrap;text-shadow:2px 2px 0 var(--deep);
+  background:var(--sky);padding:.6em 2.2em .6em 1em;position:relative;
+  box-shadow:inset 0 0 0 3px var(--ink),inset 0 0 0 5px var(--sky),inset 0 0 0 7px var(--paper);
+  clip-path:polygon(0 var(--c),3px var(--c),3px 3px,var(--c) 3px,var(--c) 0,calc(100% - var(--c)) 0,calc(100% - var(--c)) 3px,calc(100% - 3px) 3px,calc(100% - 3px) var(--c),100% var(--c),100% calc(100% - var(--c)),calc(100% - 3px) calc(100% - var(--c)),calc(100% - 3px) calc(100% - 3px),calc(100% - var(--c)) calc(100% - 3px),calc(100% - var(--c)) 100%,var(--c) 100%,var(--c) calc(100% - 3px),3px calc(100% - 3px),3px calc(100% - var(--c)),0 calc(100% - var(--c)))}
+.snext{position:absolute;right:.9em;bottom:.55em;width:10px;height:6px;background:var(--beak);clip-path:polygon(0 0,100% 0,100% 34%,80% 34%,80% 67%,60% 67%,60% 100%,40% 100%,40% 67%,20% 67%,20% 34%,0 34%);opacity:0}
+.statuspix.done .snext{animation:snext 1s steps(1) infinite}
+@keyframes snext{0%{opacity:1;transform:translateY(0)}50%{opacity:1;transform:translateY(2px)}}
+.sicon{display:inline-block;width:1.6em;height:1.6em;flex:none}.sicon svg{display:block;width:100%;height:100%;shape-rendering:crispEdges}
 body.full .mac-foot{display:flex;align-items:center;gap:10px}
 body.full .mac-foot .btn:first-of-type{margin-left:auto}
 body.full .mac-foot .btn{transition:opacity .6s}
@@ -509,6 +522,7 @@ body.present .envunder{width:16%;left:9%;top:58%}
       <p class="wait" id="wait">Waiting for a postcard…</p>
     </div>
     <div class="mac-foot">
+      <div class="statuswrap" id="statusWrap" aria-hidden="true"><p class="statuspix" id="statusPix"><span class="sicon" id="sIcon"></span><span id="sText"></span><i class="snext" id="sNext"></i></p></div>
       <p class="status" id="status">Make a postcard on the pen device and send it.</p>
       <button class="btn light" id="skip" disabled>SKIP</button>
       <button class="btn" id="replay" disabled>REPLAY</button>
@@ -2493,6 +2507,63 @@ $('wvPoster').onclick = async () => {
   await download(cv, `bluebird-post-wall-${new Date().toISOString().slice(0, 10)}.png`);
   savedNote('SAVED · the wall as a poster (8 × 10 in)');
 };
+
+/* the status banner (full sky, Dec 4): the status line said shortly, with a little pixel icon for what's happening.
+   The full sentence stays in #status (for screen readers); this follows it. */
+const SICON = {
+  bird: ['..........', '.....##...', '....####..', '.#..###.#.', '.##.####..', '..######..', '...#####..', '....##....', '....#.#...', '..........'],
+  pen:  ['........##', '.......###', '......###.', '.....###..', '....###...', '...###....', '..###.....', '.##.......', '#.........', '..........'],
+  env:  ['..........', '##########', '##......##', '#.#....#.#', '#..#..#..#', '#...##...#', '#........#', '##########', '..........', '..........'],
+  card: ['##########', '#........#', '#.##..##.#', '#.##..##.#', '#........#', '#.######.#', '#........#', '##########', '..........', '..........'],
+  plug: ['...#..#...', '...#..#...', '.########.', '.########.', '..######..', '...####...', '....##....', '....##....', '....##....', '..........']};
+const svgIcon = k => { const rows = SICON[k] || SICON.bird; let r = '';
+  rows.forEach((row, y) => [...row].forEach((c, x) => { if (c === '#') r += `<rect x="${x}" y="${y}" width="1" height="1"/>`; }));
+  return `<svg viewBox="0 0 10 10" fill="#FFFFFF" aria-hidden="true">${r}</svg>`; };
+function shortStatus(t){
+  t = (t || '').trim(); let m;
+  const R = [
+    [/^(.+?) is writing a postcard to (.+?)…$/, m => [`${m[1]} is writing to ${m[2]}…`, 'pen']],
+    [/^(.+?) is drawing the front of a postcard for (.+?)…$/, m => [`${m[1]} is drawing…`, 'pen']],
+    [/^A postcard from (.+?) to (everyone|.+?) is on its way\.$/, m => [`On its way: ${m[1]} → ${m[2]}`, 'env']],
+    [/^Your postcard is flying to the device for (.+?)…$/, m => [`Flying to ${m[1]}…`, 'env']],
+    [/^The postcard is on its way…$/, () => ['On its way…', 'env']],
+    [/^(.+?) sent a postcard to (.+?)\.$/, m => [`${m[1]} → ${m[2]}`, 'env']],
+    [/^(.+?) will find it in their mailbox/, m => [`Sealed for ${m[1]}`, 'env']],
+    [/^(.+?) (wrote|drew the front|wrote on the back)…$/, m => [`${m[1]} ${m[2] === 'drew the front' ? 'drew…' : 'wrote…'}`, 'card']],
+    [/^(.+?)'s postcard is coming to life…$/, m => [`From ${m[1]}…`, 'card']],
+    [/^The ink takes flight…$/, () => ['The ink takes flight…', 'bird']],
+    [/^Postcard from (.+?), ([^.]+)\./, m => [`From ${m[1]} · ${m[2]}`, 'card']],
+    [/^Postcard from (.+?)\./, m => [`From ${m[1]}`, 'card']],
+    [/^Make a postcard on the pen device/, () => ['Waiting for a postcard', 'bird']],
+    [/^Device connected/, () => ['Board connected', 'plug']],
+    [/^Connect the device/, () => ['Connect the board (top right)', 'plug']],
+    [/disconnected/i, () => ['Board disconnected', 'plug']],
+    [/^(.+?) just signed in/, m => [`${m[1]} signed in`, 'bird']],
+    [/^Saved for printing/, () => ['Saved for printing', 'card']],
+    [/^(.+?)'s mailbox is empty/, m => [`${m[1]}: no mail yet`, 'env']]];
+  for (const [re, f] of R) if ((m = re.exec(t))) return f(m);
+  return [t.length > 44 ? t.slice(0, 42).replace(/\s+\S*$/, '') + '…' : t, 'bird'];
+}
+let typeT = 0, awayT = 0, shownTxt = '';
+function syncStatus(){
+  const full = $('status').textContent, [txt, icon] = shortStatus(full), w = $('statusWrap'), box = $('statusPix');
+  if ($('sIcon').dataset.k !== icon){ $('sIcon').dataset.k = icon; $('sIcon').innerHTML = svgIcon(icon); }
+  const quiet = /^Make a postcard on the pen device|^The pen device is the only way/.test(full);   // nothing going on: the sky already says "Waiting for a postcard…"
+  clearTimeout(awayT);
+  if (quiet){ awayT = setTimeout(() => w.classList.add('away'), 1200); return; }
+  w.classList.remove('away');
+  awayT = setTimeout(() => w.classList.add('away'), 9000);   // quiet for a while: it drops away
+  if (txt === shownTxt) return;   // the same line again (the live hints repeat it): don't retype it
+  shownTxt = txt; clearInterval(typeT); box.classList.remove('done');
+  if (reduce){ $('sText').textContent = txt; box.classList.add('done'); return; }
+  const chars = [...txt]; let i = 0; $('sText').textContent = '';
+  box.style.minWidth = '';   // measure the whole line first so the box doesn't grow letter by letter
+  $('sText').textContent = txt; const wpx = box.getBoundingClientRect().width; box.style.minWidth = wpx + 'px'; $('sText').textContent = '';
+  typeT = setInterval(() => { i++; $('sText').textContent = chars.slice(0, i).join('');
+    if (i % 2 === 0) tone(1500, 1500, .015, 'square', .012);   // a soft tick as it types
+    if (i >= chars.length){ clearInterval(typeT); box.classList.add('done'); } }, 28);
+}
+new MutationObserver(syncStatus).observe($('status'), {childList: true, characterData: true, subtree: true}); syncStatus();
 
 /* ================= presentation mode (#present): only the Mac screen, full screen ================= */
 let idleT = 0;
