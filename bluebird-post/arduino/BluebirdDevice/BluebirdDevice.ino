@@ -508,15 +508,19 @@ void stampShape(int x, int y, int k, uint8_t c) {
 // Tapping right next to a line does a plain fill. When animated it sweeps down the card.
 // The Mac page does exactly the same, so fills replay in the same shape there.
 const int GAP_R = 3, BITS = (PW * PH + 7) / 8;
-inline bool bget(const std::vector<uint8_t>& v, int i) { return (v[i >> 3] >> (i & 7)) & 1; }
-inline void bset(std::vector<uint8_t>& v, int i) { v[i >> 3] |= (uint8_t)(1 << (i & 7)); }
+inline bool bget(const uint8_t* v, int i) { return (v[i >> 3] >> (i & 7)) & 1; }
+inline void bset(uint8_t* v, int i) { v[i >> 3] |= (uint8_t)(1 << (i & 7)); }
 void floodFill(int x, int y, uint8_t c, bool animate) {
   if (x < 0 || x >= PW || y < TOPY || y >= PH) return;
   const uint8_t target = cget(x, y); if (target == c) return;
-  // a fill needs three work maps (about 37 KB). If the memory isn't there, skip it rather than crash the board
-  if (ESP.getMaxAllocHeap() < (uint32_t)BITS + 2048 || ESP.getFreeHeap() < (uint32_t)BITS * 3 + 20000) {
+  // a fill needs three work maps (about 37 KB) and a work list. They're asked for with malloc, which says "no" instead of
+  // crashing the board (a std::vector that can't get its memory stops the whole program): no memory, no fill (Dec 4)
+  uint8_t* work = (uint8_t*)malloc((size_t)BITS * 3);
+  uint32_t* stk = work ? (uint32_t*)malloc(sizeof(uint32_t) * 2048) : nullptr;
+  if (!work || !stk) { free(work); free(stk);
     Serial.printf("LOG fill skipped: heap free %u, largest block %u\n", (unsigned)ESP.getFreeHeap(), (unsigned)ESP.getMaxAllocHeap()); return; }
-  std::vector<uint8_t> thick(BITS, 0), region(BITS, 0), prev(BITS, 0);
+  memset(work, 0, (size_t)BITS * 3);
+  uint8_t *thick = work, *region = work + BITS, *prev = work + 2 * BITS;
   // the outline thickened by GAP_R in every direction (prev holds the sideways pass first)
   for (int yy = TOPY; yy < PH; yy++) for (int xx = 0; xx < PW; xx++)
     for (int d = -GAP_R; d <= GAP_R; d++) { int q = xx + d; if (q >= 0 && q < PW && cget(q, yy) != target) { bset(prev, yy * PW + xx); break; } }
@@ -525,9 +529,9 @@ void floodFill(int x, int y, uint8_t c, bool animate) {
   const bool loose = bget(thick, y * PW + x);
   auto open = [&](int px, int py) { int i = py * PW + px; return !bget(region, i) && (loose ? cget(px, py) == target : !bget(thick, i)); };
   // flood the inside, a row at a time
-  std::vector<uint32_t> stack; stack.reserve(512); stack.push_back((uint32_t)y << 16 | (uint32_t)x);
-  while (!stack.empty()) {
-    uint32_t v = stack.back(); stack.pop_back(); int sx = v & 0xFFFF, sy = v >> 16;
+  int sp = 0; stk[sp++] = (uint32_t)y << 16 | (uint32_t)x;
+  while (sp > 0) {
+    uint32_t v = stk[--sp]; int sx = v & 0xFFFF, sy = v >> 16;
     if (!open(sx, sy)) continue;
     int l = sx, r = sx;
     while (l > 0 && open(l - 1, sy)) l--;
@@ -535,12 +539,12 @@ void floodFill(int x, int y, uint8_t c, bool animate) {
     for (int i = l; i <= r; i++) bset(region, sy * PW + i);
     for (int ny = sy - 1; ny <= sy + 1; ny += 2) {
       if (ny < TOPY || ny >= PH) continue;
-      for (int i = l; i <= r; i++) if (open(i, ny) && (i == l || !open(i - 1, ny))) stack.push_back((uint32_t)ny << 16 | (uint32_t)i);
+      for (int i = l; i <= r; i++) if (open(i, ny) && (i == l || !open(i - 1, ny)) && sp < 2048) stk[sp++] = (uint32_t)ny << 16 | (uint32_t)i;
     }
   }
   // grow back out to the real lines, only through this ink (2 * GAP_R steps reaches into corners)
   if (!loose) for (int step = 0; step < 2 * GAP_R; step++) {
-    prev = region;
+    memcpy(prev, region, BITS);
     for (int yy = TOPY; yy < PH; yy++) for (int xx = 0; xx < PW; xx++) {
       int i = yy * PW + xx; if (bget(prev, i) || cget(xx, yy) != target) continue;
       if ((xx > 0 && bget(prev, i - 1)) || (xx < PW - 1 && bget(prev, i + 1)) || (yy > TOPY && bget(prev, i - PW)) || (yy < PH - 1 && bget(prev, i + PW))) bset(region, i);
@@ -558,6 +562,7 @@ void floodFill(int x, int y, uint8_t c, bool animate) {
     if (animate && yy % 6 == 0) { tft.endWrite(); delay(2); tft.startWrite(); }
   }
   tft.endWrite();
+  free(stk); free(work);
 }
 uint8_t inkOf(const Stroke& s) { return s.tool == ERASE ? 0 : s.color; }
 void applyStroke(const std::vector<Pt>& P, const Stroke& s, bool animate) {
@@ -1813,8 +1818,16 @@ void showRead(int num) {
   Serial.printf("LOG read: %u bytes, heap free %u, largest block %u\n", (unsigned)n, (unsigned)ESP.getFreeHeap(), (unsigned)ESP.getMaxAllocHeap());
   if (n + 8192 > ESP.getMaxAllocHeap()) {   // not enough room in one piece: say so instead of crashing
     f.close(); toast("THIS POSTCARD WON'T FIT IN MEMORY"); delay(1500); showHome(); return; }
-  std::string j(n, '\0'); f.read((uint8_t*)&j[0], j.size()); f.close();
-  if (!parseLetter(j, reading)) { showHome(); return; }
+  bool ok;
+  { // the file's text only lives while it's read in; the playback needs that memory (Dec 4: opening mail crashed in a fill)
+    reading.pts.clear(); reading.pts.shrink_to_fit(); reading.strokes.clear(); reading.strokes.shrink_to_fit();
+    std::string j(n, '\0'); f.read((uint8_t*)&j[0], j.size()); f.close();
+    const size_t want = std::min(MAX_PTS, n / 6 + 8);   // one block, big enough for every point (each takes at least 6 characters), so it never doubles
+    if (want * sizeof(Pt) + 4096 > ESP.getMaxAllocHeap()) ok = false;
+    else { reading.pts.reserve(want); reading.strokes.reserve(std::min((size_t)400, n / 20 + 4)); ok = parseLetter(j, reading); }
+  }
+  Serial.printf("LOG read: %u points, heap free %u, largest block %u\n", (unsigned)reading.pts.size(), (unsigned)ESP.getFreeHeap(), (unsigned)ESP.getMaxAllocHeap());
+  if (!ok) { toast("COULDN'T OPEN THIS POSTCARD"); delay(1500); showHome(); return; }
   screen = READ; btns.clear();
   snprintf(readTab, sizeof readTab, "From %s", reading.from.c_str()); addrTo = reading.to;
   bool hasFront = false, hasBack = false; for (auto& st : reading.strokes) (st.side ? hasBack : hasFront) = true;
