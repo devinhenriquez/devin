@@ -359,6 +359,24 @@ body.present .scene.has-wall .rpaper{width:min(54%,calc(50vh * 376 / 262))}
 .reply-card .tut-nav{flex-wrap:wrap}
 .mailnote{position:absolute;left:50%;bottom:7%;transform:translateX(-50%);z-index:3;font-size:clamp(8px,2.6cqw,13px);color:var(--paper);background:var(--deep);border:2px solid var(--paper);padding:2% 3%;white-space:nowrap;box-shadow:3px 3px 0 var(--sky)}
 
+/* ---------- full sky (#full, Dec 4 mockup): the sky fills the window, the logo and buttons float on it ---------- */
+body.full{padding:0;overflow:hidden;background:var(--sky)}
+body.full header{position:fixed;z-index:40;top:max(16px,env(safe-area-inset-top,0px));left:max(18px,env(safe-area-inset-left,0px));right:max(18px,env(safe-area-inset-right,0px));max-width:none;margin:0;pointer-events:none}
+body.full header>*{pointer-events:auto}
+body.full #brand{padding:6px 10px;box-shadow:4px 4px 0 var(--ink)}
+body.full .pill{background:rgba(255,255,255,.92);border-color:var(--deep);color:var(--deep);box-shadow:3px 3px 0 var(--deep);font-size:11px;transition:opacity .6s}
+body.full .stage>section:first-of-type,body.full .mac-bar,body.full .shelf{display:none}
+body.full .stage{display:block;max-width:none;margin:0}
+body.full .mac{position:fixed;inset:0;border:0;box-shadow:none;display:flex;flex-direction:column;background:transparent}
+body.full .scene{flex:1;aspect-ratio:auto;min-height:0}
+body.full .mac-foot{position:absolute;left:0;right:0;bottom:0;z-index:30;background:transparent;border:0;padding:10px max(24px,env(safe-area-inset-right,0px)) calc(14px + env(safe-area-inset-bottom,0px)) max(24px,env(safe-area-inset-left,0px))}
+body.full .status{font-size:clamp(15px,1.4vw,21px)}
+body.full .mac-foot .status{padding-left:4%}   /* clear of the left pole */
+body.full .mac-foot .btn{transition:opacity .6s}
+body.full.idle .pill,body.full.idle .mac-foot .btn{opacity:0;pointer-events:none}
+body.full .rpaper{width:min(52%,calc(54vh * 376 / 262))}
+body.full .scene.has-board .rpaper{width:min(46%,calc(48vh * 376 / 262))}
+
 /* ---------- presentation mode: only the Mac screen, full screen ---------- */
 body.present{padding:0;overflow:hidden;background:var(--sky)}
 body.present header,body.present .stage>section:first-of-type,body.present #title,body.present .mac-bar{display:none}
@@ -2463,7 +2481,11 @@ $('wvPoster').onclick = async () => {
 };
 
 /* ================= presentation mode (#present): only the Mac screen, full screen ================= */
+let idleT = 0;
+function wake(){ document.body.classList.remove('idle'); clearTimeout(idleT); idleT = setTimeout(() => document.body.classList.add('idle'), 3000); }   // full sky: the buttons fade after 3 s without the mouse
+addEventListener('mousemove', wake); addEventListener('keydown', wake);
 function applyMode(){
+  document.body.classList.toggle('full', /(^#|&)full(&|$)/.test(location.hash)); wake();
   document.body.classList.toggle('backup', location.hash === '#backup' || backupMode);
   const on = location.hash === '#present';
   document.body.classList.toggle('present', on); $('pbar').hidden = !on;
