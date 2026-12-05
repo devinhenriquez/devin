@@ -294,16 +294,46 @@ body.present .scene.has-board .rpaper{width:min(46%,calc(46vh * 376 / 262))}
 .pin::before{content:"";position:absolute;left:50%;top:-14%;width:16%;height:22%;transform:translateX(-50%);background:var(--beak);border:1px solid var(--deep)}
 .pin.pop{animation:pinpop .5s cubic-bezier(.2,1.6,.5,1)}
 @keyframes pinpop{from{transform:rotate(var(--r,0deg)) translateY(-60%) scale(.3);opacity:0}}
-.wallview{position:absolute;inset:0;z-index:6;background:var(--sky);display:flex;flex-direction:column;gap:2%;padding:2.5% 4% 2%}
-.wv-head{display:flex;align-items:baseline;justify-content:center;gap:1.5em;color:var(--paper)}
-.wv-head h3{margin:0;font-family:var(--display);font-size:clamp(14px,2.4cqw,30px);letter-spacing:.06em}
-.wv-head span{font-size:clamp(10px,1.3cqw,16px)}
-.wv-grid{flex:1;min-height:0;overflow:auto;display:grid;grid-template-columns:repeat(4,1fr);gap:4% 3%;align-content:start;padding:2% 1%}
-.wv-card{padding:0;background:none;border:0;display:flex;flex-direction:column;align-items:center;gap:.5em;color:var(--paper);font-family:var(--body);font-size:clamp(9px,1.2cqw,15px);cursor:pointer}
-.wv-card canvas{width:100%;height:auto;aspect-ratio:376/262;image-rendering:pixelated;border:2px solid var(--deep);box-shadow:4px 4px 0 var(--deep);transform:rotate(var(--r,0deg));background:var(--paper)}
-.wv-card:hover canvas,.wv-card:focus-visible canvas{outline:3px solid var(--beak);outline-offset:2px}
-.wv-empty{grid-column:1/-1;text-align:center;color:var(--paper);font-size:clamp(11px,1.5cqw,18px)}
-.wv-bar{display:flex;justify-content:flex-end;gap:8px}
+/* ALL POSTCARDS (Dec 5, Devin's pick A): every postcard clipped on telephone wires stacked down the sky, newest first,
+   four to a wire, between two poles; sealed ones as envelopes. The rest of the screen steps aside while it is open. */
+.wallview{position:absolute;inset:0;z-index:6;background:transparent;pointer-events:auto}
+.wallview.playing .wv-grid,.wallview.playing .wv-head,.wallview.playing .wv-poles{opacity:.35;transition:opacity .3s}
+.wallview.playing .wv-bar{visibility:hidden}
+body.wv-play .scene .rpaper{z-index:7}
+.wv-poles i{position:absolute;top:9cqw;bottom:-5%;width:1.1%;left:3.4%;background:var(--deep);border:2px solid var(--ink);z-index:0}
+.wv-poles i.r{left:auto;right:3.4%}
+.wv-head{position:absolute;left:0;right:0;top:max(14px,1.1cqw);display:flex;justify-content:center;z-index:2;filter:drop-shadow(4px 4px 0 var(--ink));pointer-events:none}
+.wv-title{--c:6px;margin:0;display:flex;align-items:center;gap:.75em;font-family:var(--display);font-size:clamp(12px,1.35cqw,20px);letter-spacing:.06em;color:var(--paper);text-transform:uppercase;white-space:nowrap;text-shadow:2px 2px 0 var(--deep);
+  background:var(--sky);padding:.65em 1.6em .65em 1.1em;position:relative;
+  box-shadow:inset 0 0 0 3px var(--ink),inset 0 0 0 5px var(--sky),inset 0 0 0 7px var(--paper);
+  clip-path:polygon(0 var(--c),3px var(--c),3px 3px,var(--c) 3px,var(--c) 0,calc(100% - var(--c)) 0,calc(100% - var(--c)) 3px,calc(100% - 3px) 3px,calc(100% - 3px) var(--c),100% var(--c),100% calc(100% - var(--c)),calc(100% - 3px) calc(100% - var(--c)),calc(100% - 3px) calc(100% - 3px),calc(100% - var(--c)) calc(100% - 3px),calc(100% - var(--c)) 100%,var(--c) 100%,var(--c) calc(100% - 3px),3px calc(100% - 3px),3px calc(100% - var(--c)),0 calc(100% - var(--c)))}
+.wv-title .sicon{width:1.5em;height:1.5em}
+.wv-grid{position:absolute;left:0;right:0;top:7.2cqw;bottom:max(64px,5.2cqw);overflow-y:auto;overflow-x:hidden;z-index:1;scrollbar-width:none;
+  -webkit-mask-image:linear-gradient(#000 0,#000 calc(100% - 3cqw),transparent);mask-image:linear-gradient(#000 0,#000 calc(100% - 3cqw),transparent)}
+.wv-grid::-webkit-scrollbar{display:none}
+.wv-row{position:relative;height:17cqw}
+.wv-row svg{position:absolute;left:0;top:0;width:100%;height:4cqw;overflow:visible;pointer-events:none}
+.wv-arm{position:absolute;top:.75cqw;width:4.2%;height:.9cqw;min-height:5px;background:var(--deep);border:2px solid var(--ink)}
+.wv-arm.l{left:2.2%}.wv-arm.r{right:2.2%}
+.wv-slot{position:absolute;width:14cqw;transform:translateX(-50%);display:flex;flex-direction:column;align-items:center}
+.wv-pc{position:relative;width:100%;aspect-ratio:376/262;background:var(--paper);border:4px solid var(--deep);box-shadow:4px 4px 0 var(--ink);padding:0;cursor:pointer;transform-origin:50% 0;transition:transform .2s}
+.wv-pc:hover,.wv-pc:focus-visible{transform:scale(1.05);outline:3px solid var(--beak);outline-offset:3px}
+.wv-pc canvas{display:block;width:100%;height:100%;image-rendering:pixelated}
+.wv-pc::before{content:"";position:absolute;left:50%;top:-16px;width:8px;height:16px;transform:translateX(-50%);background:var(--beak);border:4px solid var(--ink);z-index:1}
+.wv-pc.sealed canvas{position:absolute;inset:0}
+.wv-pc.sealed span{position:absolute;left:0;right:0;bottom:9%;text-align:center;font:700 clamp(9px,1.25cqw,16px) var(--display);color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:0 6%}
+.wv-pc.drop{animation:wvSwing 1s ease-out both}
+@keyframes wvSwing{0%{transform:rotate(14deg)}35%{transform:rotate(-8deg)}65%{transform:rotate(3deg)}100%{transform:none}}
+.wv-pc.in{animation:wvIn .55s cubic-bezier(.2,1.5,.5,1) both}
+@keyframes wvIn{from{transform:translateY(-40%) rotate(10deg);opacity:0}}
+.wv-cap{margin:.8cqw 0 0;padding:.25em .7em .3em;background:var(--deep);box-shadow:3px 3px 0 var(--ink);font-family:var(--display);font-size:clamp(9px,.95cqw,14px);letter-spacing:.06em;color:var(--paper);text-transform:uppercase;white-space:nowrap;text-align:center;line-height:1.35}
+.wv-cap small{display:block;font-size:.85em;color:var(--line)}
+.wv-empty{position:absolute;left:0;right:0;top:30%;text-align:center;margin:0;font-family:var(--display);color:var(--paper);font-size:clamp(11px,1.4cqw,18px);letter-spacing:.08em}
+.wv-bar{position:absolute;right:max(24px,1.7cqw);bottom:max(16px,1.2cqw);display:flex;gap:10px;z-index:2}
+body.wv-open #cork,body.wv-open #birds,body.wv-open #wait{visibility:hidden}
+body.wv-open header .pill{visibility:hidden}
+body.wv-open:not(.wv-play) .mac-foot{visibility:hidden}
+@media (prefers-reduced-motion:reduce){.wv-pc.drop,.wv-pc.in{animation:none}}
 @media (prefers-reduced-motion:reduce){.pin.pop{animation:none}}
 /* the device's drawing screen: big buttons, placed exactly where the real device has them (480 x 320 pixels) */
 .screen .tools,.screen .rail{display:contents}
@@ -513,8 +543,9 @@ body.present .envunder{width:16%;left:9%;top:58%}
       <div class="cork" id="cork" aria-label="The wire: postcards hung up, the newest first"><div class="pole"><i></i></div><div class="pole r"><i></i></div><p class="cork-empty" id="corkEmpty">POSTCARDS HANG HERE</p></div>
       <canvas id="birds"></canvas>
       <canvas id="sendfx"></canvas>
-      <div class="wallview" id="wallView" hidden role="dialog" aria-label="The wall: every postcard sent to everyone">
-        <div class="wv-head"><h3>THE WALL</h3><span id="wvCount"></span></div>
+      <div class="wallview" id="wallView" hidden role="dialog" aria-label="All postcards, clipped on the wires">
+        <div class="wv-poles" aria-hidden="true"><i></i><i class="r"></i></div>
+        <div class="wv-head"><p class="wv-title"><span class="sicon" id="wvIcon"></span><span id="wvCount">ALL POSTCARDS</span></p></div>
         <div class="wv-grid" id="wvGrid"></div>
         <div class="wv-bar"><button class="btn light" id="wvBack">BACK</button><button class="btn print" id="wvPoster">EXPORT POSTER</button></div>
       </div>
@@ -1223,6 +1254,7 @@ function deliver(l){
 }
 async function next(){
   const l = queue.shift(); if (!l) return;
+  if (!$('wallView').hidden) closeWallView();   // a delivery has the screen
   if (l.to && l.to !== '*' && !post.showPrivate){ busy = true; await toMailbox(l); busy = false; if (queue.length) next(); else armIdle(); return; }
   busy = true; $('replay').disabled = true; $('writeBack').disabled = true; $('wait').hidden = true;
   $('status').textContent = l.to && l.to !== '*' ? `A postcard from ${star(l.from)} to ${star(l.to)} is on its way.` : `A postcard from ${star(l.from)} to everyone is on its way.`;
@@ -1458,7 +1490,7 @@ async function pinUp(l){   // the card shrinks back down onto the wire and hangs
   if (mine){ mine.style.visibility = ''; mine.classList.add('drop'); }
   sfx.stamp(); await sleep(500);
 }
-function openPinned(l, card){
+function openPinned(l, card, done){
   sfx.tap();
   if (busy) return; wallInterrupt(); busy = true; $('wait').hidden = true;
   // a sealed one (sent to one person) stays sealed on the wire until someone clicks it: then its flap opens,
@@ -1467,7 +1499,7 @@ function openPinned(l, card){
   const opening = sealed ? (async () => { setEnv(card, true, label); sfx.open(); await sleep(350); })() : Promise.resolve();
   prepCard(l);
   opening.then(() => openFrom(card)).then(() => replay(l, true)).then(() => cardMenu(l)).then(() => closeInto(card))
-    .then(async () => { if (sealed){ await sleep(250); setEnv(card, false, label); } busy = false; armIdle(); });
+    .then(async () => { if (sealed){ await sleep(250); setEnv(card, false, label); } busy = false; armIdle(); if (done) done(); });
 }
 // the corner peel on the open postcard. Geometry is in the card's own pixels (W x H, before its small tilt): the fold
 // is a line across the card at right angles to its diagonal, at distance t from the top-left corner along it. The top
@@ -2135,6 +2167,7 @@ function liveEvent(j){
     return;
   }
   if (j.e !== 'end') wallInterrupt();   // someone is drawing: the wall steps aside
+  if (j.e !== 'end' && !$('wallView').hidden && !$('wallView').classList.contains('playing')) closeWallView();
   if (busy || !$('reply').hidden){ if (live.on) liveStop(true); return; }   // a delivery, a replay or a reply has the screen
   clearTimeout(live.timer); live.timer = setTimeout(() => liveStop(false), 20000);   // the device went quiet: put the card away
   const side = +j.s === 0 ? 0 : 1;
@@ -2471,19 +2504,47 @@ async function wallStep(){
 }
 
 /* the whole wall at once, and a poster of it */
+const WV_X = [20, 40, 60, 80];   // where the four postcards hang on each wire (% across)
+const wvWireY = x => { const u = (x - 4) / 92; return 1.2 + 6.4 * u * (1 - u); };   // the wire's sag, in cqw from the row's top
+function wvDay(d){ const t = new Date(), y = new Date(t); y.setDate(t.getDate() - 1);
+  if (d.toDateString() === t.toDateString()) return time(d);
+  if (d.toDateString() === y.toDateString()) return 'yesterday';
+  return d.toLocaleDateString('en-US', {month: 'short', day: 'numeric'}); }
 function openWallView(){
-  const list = wallList().slice().reverse(), grid = $('wvGrid'); grid.textContent = '';
-  $('wvCount').textContent = list.length ? `${list.length} postcard${list.length > 1 ? 's' : ''} sent to everyone today` : '';
-  if (!list.length){ const p = el('p', 'wv-empty', 'Postcards sent to EVERYONE today will be pinned here.'); grid.appendChild(p); }
-  list.forEach((l, i) => {
-    const b = el('button', 'wv-card'); b.type = 'button'; b.setAttribute('aria-label', `Postcard from ${l.from}, ${time(l.at)}. Play it again`);
-    const t = thumbOf(l); t.style.setProperty('--r', `${tilt(i) / 2}deg`); b.append(t, `from ${star(l.from)} · ${time(l.at)}`);
-    b.onclick = () => { if (busy) return; closeWallView(); wallInterrupt(); busy = true; const card = wireCardOf(l); prepCard(l); $('wait').hidden = true; openFrom(card).then(() => replay(l, true)).then(() => cardMenu(l)).then(() => closeInto(card)).then(() => { busy = false; armIdle(); }); };
-    grid.appendChild(b);
-  });
-  $('wvPoster').disabled = !list.length; $('wallView').hidden = false; sfx.open();
+  wallInterrupt();
+  const all = shelf.slice(), grid = $('wvGrid'), pub = all.filter(l => !isPrivate(l)).length; grid.textContent = '';
+  $('wvIcon').innerHTML = svgIcon('card');
+  $('wvCount').textContent = all.length ? `All postcards · ${all.length}` + (pub && pub < all.length ? ` · ${pub} to everyone` : '') : 'All postcards';
+  if (!all.length) grid.appendChild(el('p', 'wv-empty', 'Postcards hang here once they are sent'));
+  for (let r = 0; r * 4 < all.length; r++){
+    const row = el('div', 'wv-row'), y0 = 12, ym = 12 + 64;   // the wire in tenths of a cqw: ends 1.2 down, sagging 1.6 in the middle
+    row.innerHTML = `<svg viewBox="0 0 100 40" preserveAspectRatio="none" aria-hidden="true"><path d="M4 ${y0} Q50 ${ym} 96 ${y0}" fill="none" stroke="#14357F" stroke-width="2.6" vector-effect="non-scaling-stroke"/></svg><i class="wv-arm l"></i><i class="wv-arm r"></i>`;
+    all.slice(r * 4, r * 4 + 4).forEach((l, i) => {
+      const x = WV_X[i], slot = el('div', 'wv-slot'), priv = isPrivate(l);
+      slot.style.left = x + '%'; slot.style.top = (wvWireY(x) + .9).toFixed(2) + 'cqw';
+      const b = el('button', 'wv-pc' + (priv ? ' sealed' : '') + (r < 3 ? ' in' : '')); b.type = 'button';
+      if (r < 3) b.style.animationDelay = (r * 4 + i) * 45 + 'ms';
+      if (priv){ setEnv(b, false, star(l.to)); b.setAttribute('aria-label', `Sealed postcard from ${l.from} for ${l.to}, ${wvDay(l.at)}. Open it`); }
+      else { b.appendChild(pixThumb(l)); b.setAttribute('aria-label', `Postcard from ${l.from}, ${wvDay(l.at)}. Play it again`); }
+      b.onclick = () => playFromWall(l, b);
+      const cap = el('p', 'wv-cap', priv ? `${star(l.from)} → ${star(l.to)}` : `from ${star(l.from)}`); cap.appendChild(el('small', '', wvDay(l.at)));
+      slot.append(b, cap); row.appendChild(slot);
+    });
+    grid.appendChild(row);
+  }
+  $('wvPoster').disabled = !wallList().length;
+  document.body.classList.add('wv-open'); $('wallView').hidden = false; grid.scrollTop = 0; sfx.open();
 }
-function closeWallView(){ $('wallView').hidden = true; }
+// a postcard picked off the wires opens out of its spot (sealed ones open their flap first), plays, and goes back
+function playFromWall(l, b){
+  if (busy) return;
+  $('wallView').classList.add('playing'); document.body.classList.add('wv-play');
+  openPinned(l, b, () => { $('wallView').classList.remove('playing'); document.body.classList.remove('wv-play'); });
+}
+function closeWallView(){
+  $('wallView').hidden = true; $('wallView').classList.remove('playing');
+  document.body.classList.remove('wv-open', 'wv-play'); if (!busy && !live.on && !queue.length) $('wait').hidden = false;
+}
 $('wvBack').onclick = () => { sfx.tap(); closeWallView(); };
 $('wvPoster').onclick = async () => {
   const list = wallList().slice().reverse(); if (!list.length) return; sfx.tap(); await fontsReady();
@@ -2581,7 +2642,7 @@ function applyMode(){
   requestAnimationFrame(sizeScene);
 }
 $('presentBtn').onclick = () => { location.hash = 'present'; };
-$('allBtn').onclick = () => { $('wallView').hidden ? openWallView() : closeWallView(); };
+$('allBtn').onclick = () => { if ($('wallView').classList.contains('playing')) return; $('wallView').hidden ? openWallView() : closeWallView(); };
 $('pExit').onclick = () => { history.replaceState(null, '', location.pathname + location.search); applyMode(); };
 $('pConnect').onclick = () => { connectDevice().then(() => {}); };
 $('pFull').onclick = () => { const d = document.documentElement; (document.fullscreenElement ? document.exitFullscreen() : d.requestFullscreen && d.requestFullscreen()).catch?.(() => {}); };
@@ -2602,8 +2663,8 @@ addEventListener('keydown', e => {
   else if (k === 'f' && present()) $('pFull').click();
   else if (k === 'w' && !$('writeBack').disabled){ e.preventDefault(); openWriteBack(); }
   else if (k === 's' && !$('printBtn').disabled){ e.preventDefault(); $('printBtn').click(); }
-  else if (k === 'v'){ e.preventDefault(); $('wallView').hidden ? openWallView() : closeWallView(); }
-  else if (k === 'escape' && !$('wallView').hidden) closeWallView();
+  else if (k === 'v'){ e.preventDefault(); if ($('wallView').classList.contains('playing')) return; $('wallView').hidden ? openWallView() : closeWallView(); }
+  else if (k === 'escape' && !$('wallView').hidden && !$('wallView').classList.contains('playing')) closeWallView();
   else if (k === 'p'){ post.showPrivate = !post.showPrivate; $('status').textContent = post.showPrivate ? 'Private postcards will open on the big screen (P to turn off).' : 'Private postcards stay sealed in their mailboxes.'; }
 });
 
