@@ -513,14 +513,18 @@ inline void bset(uint8_t* v, int i) { v[i >> 3] |= (uint8_t)(1 << (i & 7)); }
 void floodFill(int x, int y, uint8_t c, bool animate) {
   if (x < 0 || x >= PW || y < TOPY || y >= PH) return;
   const uint8_t target = cget(x, y); if (target == c) return;
-  // a fill needs three work maps (about 37 KB) and a work list. They're asked for with malloc, which says "no" instead of
-  // crashing the board (a std::vector that can't get its memory stops the whole program): no memory, no fill (Dec 4)
-  uint8_t* work = (uint8_t*)malloc((size_t)BITS * 3);
-  uint32_t* stk = work ? (uint32_t*)malloc(sizeof(uint32_t) * 2048) : nullptr;
-  if (!work || !stk) { free(work); free(stk);
+  // a fill needs three work maps (about 12 KB each) and a work list. They're asked for with malloc, which says "no" instead of
+  // crashing the board (a std::vector that can't get its memory stops the whole program): no memory, no fill (Dec 4).
+  // Three separate blocks, not one 37 KB block: after a while the heap rarely has one piece that big, and the fill
+  // silently did nothing (Dec 5). The work list takes 2048 entries if it can, else 512.
+  uint8_t* thick = (uint8_t*)malloc(BITS);
+  uint8_t* region = thick ? (uint8_t*)malloc(BITS) : nullptr;
+  uint8_t* prev = region ? (uint8_t*)malloc(BITS) : nullptr;
+  int STK = 2048; uint32_t* stk = prev ? (uint32_t*)malloc(sizeof(uint32_t) * STK) : nullptr;
+  if (prev && !stk) { STK = 512; stk = (uint32_t*)malloc(sizeof(uint32_t) * STK); }
+  if (!stk) { free(thick); free(region); free(prev);
     Serial.printf("LOG fill skipped: heap free %u, largest block %u\n", (unsigned)ESP.getFreeHeap(), (unsigned)ESP.getMaxAllocHeap()); return; }
-  memset(work, 0, (size_t)BITS * 3);
-  uint8_t *thick = work, *region = work + BITS, *prev = work + 2 * BITS;
+  memset(thick, 0, BITS); memset(region, 0, BITS); memset(prev, 0, BITS);
   // the outline thickened by GAP_R in every direction (prev holds the sideways pass first)
   for (int yy = TOPY; yy < PH; yy++) for (int xx = 0; xx < PW; xx++)
     for (int d = -GAP_R; d <= GAP_R; d++) { int q = xx + d; if (q >= 0 && q < PW && cget(q, yy) != target) { bset(prev, yy * PW + xx); break; } }
@@ -539,7 +543,7 @@ void floodFill(int x, int y, uint8_t c, bool animate) {
     for (int i = l; i <= r; i++) bset(region, sy * PW + i);
     for (int ny = sy - 1; ny <= sy + 1; ny += 2) {
       if (ny < TOPY || ny >= PH) continue;
-      for (int i = l; i <= r; i++) if (open(i, ny) && (i == l || !open(i - 1, ny)) && sp < 2048) stk[sp++] = (uint32_t)ny << 16 | (uint32_t)i;
+      for (int i = l; i <= r; i++) if (open(i, ny) && (i == l || !open(i - 1, ny)) && sp < STK) stk[sp++] = (uint32_t)ny << 16 | (uint32_t)i;
     }
   }
   // grow back out to the real lines, only through this ink (2 * GAP_R steps reaches into corners)
@@ -562,7 +566,7 @@ void floodFill(int x, int y, uint8_t c, bool animate) {
     if (animate && yy % 6 == 0) { tft.endWrite(); delay(2); tft.startWrite(); }
   }
   tft.endWrite();
-  free(stk); free(work);
+  free(stk); free(prev); free(region); free(thick);
 }
 uint8_t inkOf(const Stroke& s) { return s.tool == ERASE ? 0 : s.color; }
 void applyStroke(const std::vector<Pt>& P, const Stroke& s, bool animate) {
